@@ -4,6 +4,7 @@ mod game;
 mod league;
 mod limiter;
 mod patches;
+mod rewards;
 mod settings;
 mod trade;
 
@@ -15,7 +16,7 @@ use std::{
     str::FromStr,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
-        Mutex,
+        Arc, Mutex,
     },
     time::Duration,
 };
@@ -397,6 +398,107 @@ fn watch_game(handle: AppHandle) {
     }
 }
 
+#[derive(Clone, Serialize)]
+struct RewardPrices {
+    /// Pencerenin üstünden piksel.
+    rows: Vec<rewards::Row>,
+    font: f64,
+    /// Pencere panelin solunda mı? Yazılar panele yaslanır.
+    left: bool,
+}
+
+/// Oyun öndeyken "Runeshape Combinations" panelini arar ve fiyatları yanına yazar.
+fn watch_rewards(handle: AppHandle) {
+    /// Panel bir an okunamazsa (üstünden geçen kart gibi) fiyatlar hemen kaybolmasın.
+    const MISSES: u32 = 2;
+    let Some(window) = handle.get_webview_window("rewards") else { return };
+    let _ = window.set_ignore_cursor_events(true);
+    let Ok(hwnd) = window.hwnd().map(|h| h.0 as usize) else { return };
+    let cache = handle.state::<App>().settings_path.with_file_name("reward-prices.json");
+    let prices = Arc::new(Mutex::new(rewards::Prices::load(&cache)));
+    // Gösterilen panel ve son okunan görüntüsü.
+    let mut panel: Option<game::Rect> = None;
+    let mut last = Vec::new();
+    let mut found = Vec::new();
+    let mut shown: Option<(game::Rect, Vec<rewards::Row>)> = None;
+    let mut misses = 0;
+    let mut pause = 3000;
+    loop {
+        std::thread::sleep(Duration::from_millis(pause));
+        let (enabled, league) = {
+            let app = handle.state::<App>();
+            let settings = app.settings.lock().unwrap();
+            (settings.reward_prices, settings.league.clone())
+        };
+        let view = if enabled { game::view() } else { None };
+        // Panel açıkken yalnızca onun bulunduğu şerit alınır.
+        let area = view.as_ref().map(|view| match panel {
+            Some(p) if p.x >= view.rect.x && p.x + p.w <= view.rect.x + view.rect.w => game::Rect { x: p.x, w: p.w, ..view.rect },
+            _ => view.rect,
+        });
+        let seen = view.as_ref().zip(area).and_then(|(view, area)| {
+            let shot = league::capture(area)?;
+            let at = rewards::find_panel(&shot, view.rect.h)?;
+            Some((at, area, rewards::crop(&shot, at)))
+        });
+        pause = if panel.is_some() { 350 } else { 700 };
+        if let Some((at, area, shot)) = &seen {
+            let place = game::Rect { x: area.x + at.x, y: area.y + at.y, ..*at };
+            if panel != Some(place) || last != shot.bgra {
+                let rows = rewards::read(shot);
+                if !rows.is_empty() {
+                    (panel, found) = (Some(place), rows);
+                    last.clone_from(&shot.bgra);
+                    misses = 0;
+                } else {
+                    misses += 1;
+                    if panel.is_none() {
+                        // Parşömene benzeyen başka bir ekran; boşuna sık okunmasın.
+                        pause = 2000;
+                    }
+                }
+            } else {
+                misses = 0;
+            }
+        } else {
+            misses += 1;
+        }
+        if view.is_none() || misses >= MISSES || panel.is_none() {
+            panel = None;
+            last.clear();
+            misses = 0;
+            if shown.take().is_some() {
+                game::hide(hwnd as _);
+            }
+            continue;
+        }
+        let (Some(view), Some(at)) = (view, panel) else { continue };
+        let now = rewards::now();
+        if prices.lock().unwrap().start_refresh(&league, now) {
+            let (prices, cache) = (prices.clone(), cache.clone());
+            tauri::async_runtime::spawn(async move {
+                if let Some(new) = rewards::download(league).await {
+                    prices.lock().unwrap().merge(new, &cache);
+                }
+            });
+        }
+        let Some(rows) = prices.lock().unwrap().price(&found, now) else { continue };
+        if shown.as_ref().is_some_and(|(p, r)| *p == at && *r == rows) {
+            continue;
+        }
+        let (rect, height) = (view.rect, view.rect.h as f64);
+        let (width, gap) = ((height * 0.16) as i32, (height * 0.012) as i32);
+        let left = at.x + at.w + gap + width > rect.x + rect.w;
+        // Panelin genişliği oyun yüksekliğinin yaklaşık 0,46'sıdır.
+        let x = if left { at.x + at.w - (height * 0.47) as i32 - gap - width } else { at.x + at.w + gap };
+        let _ = window.set_size(PhysicalSize::new(width as u32, at.h as u32));
+        let _ = window.set_position(PhysicalPosition::new(x.max(rect.x), at.y));
+        let _ = window.emit("rewards", RewardPrices { rows: rows.clone(), font: height * 0.0155, left });
+        game::show_quietly(hwnd as _);
+        shown = Some((at, rows));
+    }
+}
+
 fn on_shortcut(handle: &AppHandle, shortcut: &Shortcut) {
     let (price, translate, open) = {
         let app = handle.state::<App>();
@@ -508,6 +610,8 @@ pub fn run() {
             }
             let handle = app.handle().clone();
             std::thread::spawn(move || watch_game(handle));
+            let handle = app.handle().clone();
+            std::thread::spawn(move || watch_rewards(handle));
             Ok(())
         })
         .on_window_event(|window, event| {

@@ -67,12 +67,14 @@ export function showSettings(root: HTMLElement, settings: Settings) {
       field(t("translateHotkey"), hotkey("translate_hotkey")),
       field(t("appHotkey"), hotkey("app_hotkey")),
       field(t("popupSize"), select(String(settings.popup_size), ["70", "80", "90", "100"].map((v) => [v, t(`size_${v}` as Key)]), (v) => save({ popup_size: Number(v) }))),
+      field(t("rewardPrices"), select(settings.reward_prices ? "on" : "off", [["on", t("on")], ["off", t("off")]], (v) => save({ reward_prices: v === "on" }))),
       field(t("range"), percent, new Text(" %")),
       field(t("listing"), select(settings.listing_status,
         ["securable", "available", "online", "any"].map((v) => [v, t(`l_${v}` as Key)]), (v) => save({ listing_status: v }))),
       h("div", { className: "field" }, h("span", {}, t("update")), h("span", {}, updateText, " ", update))),
     status,
     h("p", { className: "note" }, t("leagueHint", { l: settings.league, p: settings.price_hotkey, t: settings.translate_hotkey })),
+    h("p", { className: "note" }, t("rewardHint")),
     h("p", { className: "note" }, t("risk")));
 }
 

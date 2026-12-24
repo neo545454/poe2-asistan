@@ -13,8 +13,13 @@ export interface Settings {
   listing_status: string;
   /** Oyun üstündeki pencerenin yüzde boyutu */
   popup_size: number;
+  /** Kalguuran Expedition ödüllerinin fiyatları panelin yanına yazılsın mı? */
+  reward_prices: boolean;
 }
 export interface PopupContent { mode: "price" | "translate"; text: string | null; screen: ScreenLine[] | null }
+/** `amount` okunamadıysa null olur ve değer tek tanesinindir. Fiyat bilinmiyorsa `exalted` null olur. */
+export interface RewardRow { y: number; amount: number | null; exalted: number | null; divine: number | null; thin: boolean }
+export interface RewardPrices { rows: RewardRow[]; font: number; left: boolean }
 export type TradeError =
   | { kind: "rate_limit"; seconds: number }
   | { kind: "network" | "site"; message: string };

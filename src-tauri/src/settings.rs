@@ -17,6 +17,8 @@ pub struct Settings {
     pub listing_status: String,
     /// Oyun üstündeki pencerenin yüzde boyutu.
     pub popup_size: u32,
+    /// Kalguuran Expedition ödüllerinin fiyatları panelin yanına yazılsın mı?
+    pub reward_prices: bool,
 }
 
 /// Ekrandan lig okunana kadar kullanılan lig.
@@ -34,6 +36,7 @@ impl Default for Settings {
             range_percent: 10,
             listing_status: "securable".into(),
             popup_size: 80,
+            reward_prices: true,
         }
     }
 }

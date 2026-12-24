@@ -17,8 +17,9 @@ Bu program Grinding Gear Games ile bağlantılı değildir.
 7. Ctrl+D penceresinde satırın sonundaki **×** özelliği aramadan çıkarır. **+ Özellik ekle** kutusuna yazarak (Türkçe veya İngilizce) istediğin özelliği ekleyebilirsin. "İşaretliler: en az N tanesi olsun" benzer item'ları da bulur.
 8. **Patch Notları** sekmesi son sürümlerde güçlendirilen ve zayıflatılanları tarihiyle ve Türkçe gösterir. Yeni bir yamanın bazı satırları, program güncellenene kadar İngilizce görünebilir. Yeni sürüm gelince sekmede sarı nokta çıkar.
 9. Yeni sürüm çıkınca program açılışta haber verir; **Şimdi güncelle** düğmesi indirip kurar ve programı yeniden başlatır. Depo gizliyken bu çalışmaz.
-10. Oyundaki pencere büyük veya küçük gelirse Ayarlar'dan boyutunu değiştir.
-11. Arama sonucunda satıcı adına tıklayınca o satıcının aramana uyan ilanları trade sitesinde açılır.
+10. Kalguuran Expedition etkinliğinde **Runeshape Combinations** paneli açılınca ödüllerin fiyatları (poe.ninja) kendiliğinden yanına yazılır, tuşa basmak gerekmez. En değerli ödül sarıdır; **~** az satıldığı için fiyatın kesin olmadığını gösterir. Ayarlar'dan kapatılabilir.
+11. Oyundaki pencere büyük veya küçük gelirse Ayarlar'dan boyutunu değiştir.
+12. Arama sonucunda satıcı adına tıklayınca o satıcının aramana uyan ilanları trade sitesinde açılır.
 
 Arayüz yalnızca ilk çalıştırmada kendiliğinden açılır. Pencerenin çarpısı programı tamamen kapatır; kapalıyken Ctrl+D ve Ctrl+T çalışmaz. Program açık kalsın istiyorsan pencereyi oyunda F11 ile gizle veya simge durumuna küçült.
 Oyun yönetici olarak çalışıyorsa programı da yönetici olarak aç.
@@ -51,4 +52,4 @@ Gerekenler: Node 24, Rust (stable, MSVC), Visual Studio C++ araçları.
 - `public/data/`: item ve istatistik verisi (`items.json`, `stats.json`), gem açıklamaları (`gems-tr.json`), gem istatistik satırları (`gem-lines-tr.json`), unique özellikleri (`unique-lines-tr.json`), gem adları ve kademeleri (`gem-names.json`), pasifler (`passives.json`) ve Türkçeleri (`passive-lines-tr.json`)
 - `src/ui/`: pazar, Türkçe, build, patch notları ve ayar ekranları; item karşılaştırma (`compare.ts`), güçlendirme önerileri (`improve.ts`). PoB2 değerlerinin adları ve biçimi: `src/core/stats.ts`
 - `src-tauri/engine/`: PoB2'nin hesap dosyaları (`pob.zip`) ve köprü (`engine.lua`)
-- `src-tauri/src/`: kısayollar ve pencere (`lib.rs`), oyundan kopyalama ve yerleşim (`game.rs`), ekrandan lig, kart ve kart yeri okuma (`league.rs`), trade istemcisi (`trade.rs`), istek limiti (`limiter.rs`), PoB2 motor süreci (`engine.rs`), kayıtlı karakter (`build.rs`), patch notlarını indirme (`patches.rs`)
+- `src-tauri/src/`: kısayollar ve pencere (`lib.rs`), oyundan kopyalama ve yerleşim (`game.rs`), ekrandan lig, kart ve kart yeri okuma (`league.rs`), ödül panelini bulma ve fiyatlama (`rewards.rs`), trade istemcisi (`trade.rs`), istek limiti (`limiter.rs`), PoB2 motor süreci (`engine.rs`), kayıtlı karakter (`build.rs`), patch notlarını indirme (`patches.rs`)

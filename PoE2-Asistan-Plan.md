@@ -59,6 +59,8 @@
 - [x] Program açılınca yeni sürüm varsa "Şimdi güncelle" düğmesi çıkar; indirip kurar ve yeniden başlatır. Oyun öndeyse pencere kendiliğinden açılmaz.
 - [x] Patch notlarının tam Türkçesi: 0.5.5 – 1.0.1 arası elle çevrildi (`public/data/patch-tr.json`). Yeni yamalarda yalnızca kalıba uyan satırlar kendiliğinden çevrilir (`src/core/patch-tr.ts`); kalanlar sözlüğe eklenene kadar İngilizce görünür.
 - [x] Üst çubukta "Aç / Gizle" tuşu (F11); tıklanıp başka tuş atanabilir
+- [x] Kalguuran Expedition ödül panelinde ("Runeshape Combinations") fiyatların tuşsuz, kendiliğinden panelin yanına yazılması (ekran görüntüsünde denendi, oyunda henüz denenmedi)
+- [ ] Support gem kullanınca açılan, sahip olunmayan support'ların da listelendiği ekranda Ctrl+T çalışmıyor (düzeltmek için o ekranın görüntüsü bekleniyor)
 
 **Repo:** https://github.com/neo545454/poe2-asistan (gizli; 24 Aralık 2026'da taşındı, eski depo sürümleriyle birlikte silindi). Güncellemeler Releases sayfasından gelecek; depo gizliyken indirme bağlantısı ve otomatik güncelleme çalışmaz. İmza anahtarı yalnızca proje sahibinin bilgisayarındadır (`~/.tauri/poe2-asistan.key`); kaybolursa kurulu programlar yeni sürüm alamaz.
 
@@ -223,8 +225,10 @@ Programdaki PoB2 sürümü 0.28.0, pasif ağacı 1.0. Yaklaşık 590 aktif skill
 - Oyun dosyalarına ve belleğine dokunulmaz.
 - Otomatik oynama, mesaj atma ve satın alma yok.
 - Ctrl+D ve Ctrl+T yalnızca üstünde durulan şeyin metnini kopyalatır; pano yalnızca o anda okunur.
-- Ekran yalnızca tuşa basınca, en fazla bir kez okunur: Ctrl+D'de lig ve kartın yeri için, Ctrl+T'de kartı tanımak ve yerini bulmak için. Görüntü kaydedilmez ve gönderilmez.
-- Pazar isteği yalnızca kullanıcı "Ara", "10 ilan daha" veya "Maliyeti hesapla"ya basınca gider. Program açılırken yalnızca lig listesi ve patch notları (PoE2 Wiki) istenir. PoB2 bağlantısı yapıştırılırsa kod o siteden indirilir.
+- Ctrl+D ve Ctrl+T'de ekran basış başına en fazla bir kez okunur: Ctrl+D'de lig ve kartın yeri için, Ctrl+T'de kartı tanımak ve yerini bulmak için.
+- Ödül fiyatları açıkken (varsayılan) ekran, yalnızca oyun öndeyken, saniyede bir iki kez alınır ve Kalguuran Expedition ödül paneli aranır. Yazı okuma yalnızca panele benzeyen alan bulununca çalışır. Ayarlar'dan kapatılır.
+- Görüntü hiçbir durumda kaydedilmez ve gönderilmez.
+- Trade sitesine arama isteği yalnızca kullanıcı "Ara", "10 ilan daha" veya "Maliyeti hesapla"ya basınca gider. Program açılırken yalnızca lig listesi ve patch notları (PoE2 Wiki) istenir. Ödül paneli görününce poe.ninja fiyatları indirilir, en çok yarım saatte bir yenilenir; istekte yalnızca lig ve item türü bulunur. PoB2 bağlantısı yapıştırılırsa kod o siteden indirilir.
 - `POESESSID` istenmez.
 
 **Kalan risk:** Trade sitesinin arama API'si GGG'nin resmi dokümanında yok ve GGG dokümanda olmayan adreslerin kullanımını yasaklıyor. Birçok yaygın araç yine de kullanıyor. Risk düşük tutulur ama sıfır değildir. Programı kullanacak arkadaşların da bunu bilmesi gerekir.

@@ -1,5 +1,5 @@
-//! Oyun ekranındaki yazıları ve lig adını okur. Ekran yalnızca kısayola basılınca, her basışta
-//! en fazla bir kez alınır; Windows'un kendi OCR'ıyla bu bilgisayarda okunur; kaydedilmez ve gönderilmez.
+//! Oyun ekranındaki yazıları ve lig adını okur. Ekran kısayola basılınca bir kez, ödül panelini
+//! aramak için de düzenli alınır (`rewards.rs`). Windows'un kendi OCR'ıyla bu bilgisayarda okunur; kaydedilmez ve gönderilmez.
 
 use crate::game::Rect;
 use serde::Serialize;
@@ -14,19 +14,19 @@ use windows::{
 };
 
 pub struct Shot {
-    w: i32,
-    h: i32,
-    bgra: Vec<u8>,
+    pub w: i32,
+    pub h: i32,
+    pub bgra: Vec<u8>,
 }
 
 #[derive(Clone, Default, Serialize)]
 pub struct Line {
-    text: String,
+    pub text: String,
     /// Satırın ortası, ekranın oranı olarak (0–1).
-    x: f32,
-    y: f32,
-    left: f32,
-    height: f32,
+    pub x: f32,
+    pub y: f32,
+    pub left: f32,
+    pub height: f32,
 }
 
 pub fn capture(area: Rect) -> Option<Shot> {

@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { type PopupContent, type Settings, api } from "./api";
+import { type PopupContent, type RewardPrices, type Settings, api } from "./api";
 import type { Area } from "./core/card";
 import { loadData, loadDescriptions } from "./core/data";
 import { type Key, setLanguage, t } from "./i18n";
@@ -12,6 +12,7 @@ import { hotkeyButton } from "./ui/hotkey";
 import { languageSwitch } from "./ui/language";
 import { updateBanner } from "./ui/update";
 import { hasNewPatch, loadPatches, showPatches } from "./ui/patches";
+import { showRewards } from "./ui/rewards";
 import { readCard, showCard } from "./ui/translate";
 
 const app = document.getElementById("app")!;
@@ -19,7 +20,24 @@ const settings: Settings = await api.settings();
 setLanguage(settings.language);
 
 if (location.search === "?popup") await startPopup();
+else if (location.search === "?rewards") await startRewards();
 else await startMain();
+
+/** Ödül panelinin yanındaki saydam pencere. */
+async function startRewards() {
+  document.documentElement.className = "rewards";
+  let last: RewardPrices | undefined;
+  const draw = () => last && showRewards(app, last, settings.language);
+  await listen<RewardPrices>("rewards", ({ payload }) => {
+    last = payload;
+    draw();
+  });
+  await listen<Settings>("settings", ({ payload }) => {
+    Object.assign(settings, payload);
+    setLanguage(settings.language);
+    draw();
+  });
+}
 
 async function startPopup() {
   document.body.className = "popup";
