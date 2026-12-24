@@ -17,7 +17,7 @@ Bu program Grinding Gear Games ile bağlantılı değildir.
 7. Ctrl+D penceresinde satırın sonundaki **×** özelliği aramadan çıkarır. **+ Özellik ekle** kutusuna yazarak (Türkçe veya İngilizce) istediğin özelliği ekleyebilirsin. "İşaretliler: en az N tanesi olsun" benzer item'ları da bulur.
 8. **Patch Notları** sekmesi son sürümlerde güçlendirilen ve zayıflatılanları tarihiyle ve Türkçe gösterir. Yeni bir yamanın bazı satırları, program güncellenene kadar İngilizce görünebilir. Yeni sürüm gelince sekmede sarı nokta çıkar.
 9. Yeni sürüm çıkınca program açılışta haber verir; **Şimdi güncelle** düğmesi indirip kurar ve programı yeniden başlatır.
-10. Kalguuran Expedition etkinliğinde **Runeshape Combinations** paneli açılınca ödüllerin fiyatları (poe.ninja) kendiliğinden yanına yazılır, tuşa basmak gerekmez. En değerli ödül sarıdır; **~** az satıldığı için fiyatın kesin olmadığını gösterir. Ayarlar'dan kapatılabilir.
+10. Kalguuran Expedition etkinliğinde **Runeshape Combinations** paneli açılınca ödüllerin fiyatları (poe.ninja) kendiliğinden yanına yazılır, tuşa basmak gerekmez. En değerli ödül sarıdır (hepsinin fiyatı biliniyorsa). "Skill Level 20: …" ödüllerinin fiyatı poe.ninja'da olmadığı için "fiyat yok" yazar; **~** az satıldığı için fiyatın kesin olmadığını gösterir. Ayarlar'dan kapatılabilir.
 11. Oyundaki pencere büyük veya küçük gelirse Ayarlar'dan boyutunu değiştir.
 12. Arama sonucunda satıcı adına tıklayınca o satıcının aramana uyan ilanları trade sitesinde açılır.
 

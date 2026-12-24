@@ -233,7 +233,11 @@ pub fn read(shot: &Shot) -> Vec<Found> {
 }
 
 fn rows(lines: &[Line], height: i32) -> Vec<Found> {
-    let title = lines.iter().any(|line| distance("runeshapecombinations", &key(&line.text).0) <= 8);
+    // El yazısı başlık çoğu zaman bozuk ya da iki parça okunur; bir sözcüğünün sağlam kalması yeter.
+    let title = lines.iter().any(|line| {
+        let text = key(&line.text).0;
+        ["neshape", "combi"].iter().any(|part| text.contains(part)) || distance("runeshapecombinations", &text) <= 8
+    });
     let mut found: Vec<Found> = lines
         .iter()
         // Ödül yazıları panelin sağ kenarına yaslıdır.
@@ -248,15 +252,28 @@ fn rows(lines: &[Line], height: i32) -> Vec<Found> {
 }
 
 /// "3x Regal Orb" → (3, "Regal Orb"). Sayı okunamadıysa boş, satır ödül değilse None.
+/// "Skill Level 20: Hollow Shell" gibi yetenekler tek tanedir; poe.ninja'da fiyatları yoktur.
 fn parse(text: &str) -> Option<(Option<u32>, String)> {
-    let (at, x) = text.char_indices().take(5).find(|(_, c)| matches!(c, 'x' | 'X' | '×'))?;
-    let head: String = text[..at].chars().filter(|c| !c.is_whitespace()).map(digit).collect();
-    let name = text[at + x.len_utf8()..].trim();
-    let letters = name.chars().filter(|c| c.is_alphabetic()).count();
-    if letters < 5 || head.is_empty() || head.chars().any(|c| c.is_alphabetic()) {
-        return None;
+    if let Some((head, name)) = text.split_once(':') {
+        let (skill, level) = key(head);
+        if level.is_some() && skill.len() <= 8 && skill.ends_with("ill") && has_name(name) {
+            return Some((Some(1), text.trim().into()));
+        }
     }
-    Some((head.parse().ok().filter(|n| *n > 0), name.into()))
+    // Rune simgeleri de yazı sanılıp satırın başına eklenebilir: "(9) 1x Saqawal's Rune of Memory".
+    text.char_indices().filter(|(_, c)| matches!(c, 'x' | 'X' | '×')).find_map(|(at, x)| {
+        let head = text[..at].trim_end();
+        let count: String = head.rsplit(char::is_whitespace).next()?.chars().map(digit).collect();
+        let name = text[at + x.len_utf8()..].trim();
+        if count.is_empty() || count.len() > 3 || count.chars().any(char::is_alphabetic) || !has_name(name) {
+            return None;
+        }
+        Some((count.parse().ok().filter(|n| *n > 0), name.into()))
+    })
+}
+
+fn has_name(text: &str) -> bool {
+    text.chars().filter(|c| c.is_alphabetic()).count() >= 5
 }
 
 /// OCR'ın rakam yerine okuduğu harfler.
@@ -325,6 +342,10 @@ mod tests {
         assert_eq!(parse("Runeshape Combinations"), None);
         assert_eq!(parse("Exalted Orb"), None);
         assert_eq!(parse("1x 25"), None);
+        assert_eq!(parse("(9) IX Saqawal's Rune of Memory"), Some((Some(1), "Saqawal's Rune of Memory".into())));
+        assert_eq!(parse("Skill Level 20: Hollow Shell"), Some((Some(1), "Skill Level 20: Hollow Shell".into())));
+        assert_eq!(parse("Monster Level: 65"), None);
+        assert_eq!(parse("Required Level 20: Strength"), None);
     }
 
     #[test]
@@ -339,6 +360,7 @@ mod tests {
         assert_eq!(value("Cat Idol"), Some(0.2));
         assert_eq!(value("Dat Idol"), None);
         assert_eq!(value("Greater Regal Orb"), None);
+        assert_eq!(value("Skill Level 20: Regal Orb"), None);
         assert!(prices().find("Regal Orb", 1000 + TOO_OLD).is_none());
     }
 
@@ -365,6 +387,10 @@ mod tests {
         let line = |text: &str, x: f32, y: f32| Line { text: text.into(), x, y, left: 2.0 * x - 0.98, height: 0.03 };
         let title = Line { text: "Runeshape Combinations".into(), x: 0.3, y: 0.05, left: 0.1, height: 0.03 };
         assert!(rows(&[line("3x Regal Orb", 0.8, 0.5)], 100).is_empty());
+        for broken in ["Zuneshape Combimt10M", "ZuneshapeCombih.at10h6", "Combinati0i'v6"] {
+            let title = Line { text: broken.into(), ..title.clone() };
+            assert_eq!(rows(&[title, line("3x Regal Orb", 0.8, 0.5)], 100).len(), 1, "{broken}");
+        }
         assert_eq!(rows(&[title.clone(), line("3x Regal Orb", 0.8, 0.5)], 100).len(), 1);
         assert_eq!(rows(&[line("3x Regal Orb", 0.8, 0.5), line("1x Bat Idol", 0.8, 0.2)], 100)[0].name, "Bat Idol");
         assert!(rows(&[title], 100).is_empty());
