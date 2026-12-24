@@ -2,7 +2,7 @@
 
 Path of Exile 2 için Windows yardımcı programı. Plan: [PoE2-Asistan-Plan.md](PoE2-Asistan-Plan.md)
 
-**İndir:** Bu depoda henüz yayımlanmış sürüm yok. Yayımlanınca [Releases](https://github.com/neo545454/poe2-asistan/releases/latest) sayfasında olacak. Program imzasız olduğu için Windows ilk açılışta uyarı gösterebilir.
+**İndir:** Son sürümün kurulum dosyası [Releases](https://github.com/neo545454/poe2-asistan/releases/latest) sayfasında (`..._x64-setup.exe`). 0.2.0 veya daha eskisi kuruluysa bunu bir kez elle indirip kur; sonraki sürümler programın içinden güncellenir. Program imzasız olduğu için Windows ilk açılışta uyarı gösterebilir.
 
 Bu program Grinding Gear Games ile bağlantılı değildir.
 
