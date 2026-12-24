@@ -1,0 +1,336 @@
+import { type ExchangeResult, type Listing, type Settings, type TradeError, api } from "../api";
+import { type GameData, loadData, loadDescriptions } from "../core/data";
+import { type Item, type Mod, parseItem } from "../core/parser";
+import { type Filter, type Search, buildExchange, buildQuery, createSearch, resultUrl, siteUrl } from "../core/query";
+import { toTurkish } from "../core/turkish";
+import { type Key, both, language, t } from "../i18n";
+import { type Choice, findStats, statChoices, toFilter } from "../core/stat-search";
+import { showComparison } from "./compare";
+import { h } from "./dom";
+import { inLanguage } from "./language";
+import { badge } from "./translate";
+
+const PAGE = 10;
+/** Windows daha uzun adresleri tarayıcıya eksik iletebilir. */
+const MAX_URL = 2000;
+const HAVE = ["exalted", "divine"];
+
+/** Item metnini gösterir ve "Ara"ya basılana kadar siteye hiçbir istek göndermez. Dönen işlev, dil değişince pencereyi seçimleri bozmadan yeniden çizer. */
+export async function showMarket(root: HTMLElement, text: string, settings: Settings): Promise<() => void> {
+  const [data] = await Promise.all([loadData(), loadDescriptions()]);
+  const item = parseItem(text, data);
+  if (!item) {
+    const draw = () => root.replaceChildren(message(t("notItem")));
+    draw();
+    return draw;
+  }
+  const search = createSearch(item, settings.range_percent);
+  const results = h("section", { className: "results", ariaLive: "polite" });
+  const currency = !!item.tag && !item.isGem;
+  const button = h("button", { className: "primary", onclick: () => run() }, t("search"));
+  const site = h("button", { onclick: () => visit() }, t("openSite"));
+  let busy = false;
+
+  const have = HAVE.filter((c) => c !== item.tag);
+
+  /** Aramayı sitede açar; satıcı verilirse yalnızca onun ilanlarını gösterir. */
+  async function visit(seller?: string) {
+    try {
+      const { league, listing_status } = settings;
+      const kind = currency ? "exchange" : "search";
+      const body = currency ? buildExchange(item!.tag!, have, seller) : buildQuery(search, listing_status, seller);
+      let url = siteUrl(kind, league, body);
+      if (url.length > MAX_URL) url = resultUrl(kind, league, (await api[kind](league, body)).id);
+      await api.openSite(url);
+    } catch (error) {
+      results.prepend(message(errorText(error)));
+    }
+  }
+
+  async function run() {
+    if (busy) return;
+    busy = button.disabled = site.disabled = true;
+    button.textContent = t("searching");
+    let wait = 0;
+    try {
+      if (currency) {
+        const found = await api.exchange(settings.league, buildExchange(item!.tag!, have));
+        showExchange(results, found, visit);
+      } else {
+        const found = await api.search(settings.league, buildQuery(search, settings.listing_status));
+        if (found.result.length) await showListings(results, found.id, found.total, found.result, visit);
+        else results.replaceChildren(...nothing(search, () => { draw(); void run(); }));
+      }
+    } catch (error) {
+      results.replaceChildren(message(errorText(error)));
+      wait = waitSeconds(error);
+    }
+    busy = site.disabled = false;
+    results.scrollIntoView({ block: "start" });
+    countdown(button, wait, t("search"));
+  }
+
+  const comparison = h("section", { className: "comparison", hidden: true });
+  const drawComparison = currency || item.isGem ? () => {} : showComparison(comparison, text, item.name, item.mods.map((m) => m.text));
+
+  const draw = () => {
+    drawComparison();
+    if (!button.disabled) button.textContent = t("search");
+    site.textContent = t("openSite");
+    root.replaceChildren(
+      header(item),
+      comparison,
+      h("p", { className: "note league" }, leagueText(settings)),
+      currency ? "" : filters(search, item, data),
+      h("div", { className: "actions" }, button, site),
+      results,
+    );
+  };
+  draw();
+  button.focus();
+  return draw;
+}
+
+/** Sonuç yoksa sebebi çoğunlukla bütün işaretlilerin birden aranmasıdır; tek tıkla gevşetilir. */
+function nothing(search: Search, again: () => void) {
+  const on = search.filters.filter((f) => f.on), stats = on.filter((f) => f.kind === "stat"), added = on.filter((f) => f.added);
+  const action = (label: string, change: () => void) => h("button", { type: "button", onclick: () => { change(); again(); } }, label);
+  const required = Math.min(search.atLeast ?? Infinity, stats.length);
+  return [
+    message(on.length > 1 ? t("noResultsAll", { n: on.length }) : t("noResults")),
+    h("p", { className: "actions-inline" },
+      added.length > 0 && added.length < on.length && action(t("onlyAdded"), () => search.filters.forEach((f) => (f.on = !!f.added && f.on))),
+      required > 1 && action(t("matchSome", { n: required - 1 }), () => (search.atLeast = required - 1))),
+  ];
+}
+
+const leagueText = (settings: Settings) => `${t("league")}: ${settings.league}`;
+
+/** Lig ekrandan okununca açık penceredeki yazıyı yeniler. */
+export function updateLeague(settings: Settings) {
+  for (const node of document.querySelectorAll(".league")) node.textContent = leagueText(settings);
+}
+
+const message = (text: string) => h("p", { className: "message" }, text);
+
+function header(item: Item) {
+  return h("header", { className: `item ${item.rarity.toLowerCase()}` },
+    h("h1", {}, item.name),
+    item.name !== item.base && h("p", {}, item.base));
+}
+
+function filters(search: Search, item: Item, data: GameData) {
+  const root = h("form", { className: "search", onsubmit: (e: Event) => e.preventDefault() });
+  const draw = () => root.replaceChildren(...content());
+  const content = () => {
+  const prop = search.filters.filter((f) => f.kind === "prop" || f.tag === "pseudo");
+  const stat = search.filters.filter((f) => f.kind === "stat" && f.tag !== "pseudo");
+  const list = (items: Filter[], fixed: Mod[] = []) => !items.length && !fixed.length ? "" : h("ul", { className: "filters" }, ...items.map((f) => row(f, () => {
+    search.filters = search.filters.filter((x) => x !== f);
+    draw();
+  }, drawMatch)),
+    // Sitede araması olmayan özellik kutusuz, düz satır olarak durur.
+    ...fixed.map((m) => h("li", { className: "fixed", title: t("notSearchable") }, h("span", { className: "text" }, ...inLanguage(toTurkish(m.text), m.text)))));
+  const match = h("span", {});
+  // "En az N" seçeneği işaretli özellik sayısına bağlıdır.
+  const drawMatch = () => {
+    const count = search.filters.filter((f) => f.on && f.kind === "stat").length;
+    if (search.atLeast && search.atLeast >= count) search.atLeast = undefined;
+    match.replaceChildren(count > 1 ? matchSelect(search, count) : "");
+  };
+  drawMatch();
+
+  return [
+    h("div", { className: "options" },
+      search.category && search.type && item.rarity !== "Unique" && check(t("exactBase", { b: search.type }), search.exactBase, (on) => (search.exactBase = on)),
+      triple(t("corrupted"), search.corrupted, (v) => (search.corrupted = v), t("corruptedHint")), match),
+    list(prop), list(stat, search.unmatched.filter((m) => !/^Desecrated (Prefix|Suffix)$/.test(m.text))),
+    picker(data, item.category, (choice) => {
+      const filter = toFilter(choice, data, { category: item.category, rarity: item.rarity, name: item.name });
+      const same = search.filters.find((f) => f.key === filter.key);
+      if (same) same.on = true;
+      else search.filters.push(filter);
+      draw();
+      root.querySelector<HTMLInputElement>(".picker input")?.focus();
+    }),
+  ];
+  };
+  draw();
+  return root;
+}
+
+function matchSelect(search: Search, count: number) {
+  const select = h("select", { onchange: () => (search.atLeast = Number(select.value) || undefined) },
+    h("option", { value: "" }, t("matchAll")),
+    ...Array.from({ length: count - 1 }, (_, i) => h("option", { value: String(count - 1 - i) }, t("matchSome", { n: count - 1 - i }))));
+  select.value = String(search.atLeast ?? "");
+  return h("label", { title: t("matchHint") }, t("match"), " ", select);
+}
+
+/** Trade sitesindeki gibi: yazdıkça bütün özelliklerde Türkçe ve İngilizce arar, seçileni aramaya ekler. */
+function picker(data: GameData, category: string | undefined, add: (choice: Choice) => void) {
+  const list = h("ul", { className: "choices", hidden: true });
+  let found: Choice[] = [];
+  let active = 0;
+  const mark = () => [...list.children].forEach((li, i) => {
+    li.classList.toggle("active", i === active);
+    if (i === active) li.scrollIntoView({ block: "nearest" });
+  });
+  const input = h("input", {
+    type: "text", placeholder: t("addStat"), ariaLabel: t("addStat"), autocomplete: "off", spellcheck: false,
+    oninput: () => {
+      found = findStats(statChoices(data), input.value, category);
+      active = 0;
+      list.replaceChildren(...found.map((c) => h("li", { onclick: () => add(c) },
+        h("span", { className: "text" }, ...inLanguage(c.turkish, c.english)),
+        h("span", { className: `tag ${c.tag ?? ""}` }, t(c.tag ? (`tag_${c.tag}` as Key) : "tag_prop")))));
+      if (!found.length) list.replaceChildren(h("li", { className: "none" }, t("noStat")));
+      list.hidden = !input.value.trim();
+      mark();
+    },
+    onkeydown: (e: KeyboardEvent) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        active = Math.max(0, Math.min(found.length - 1, active + (e.key === "ArrowDown" ? 1 : -1)));
+        mark();
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        if (found[active]) add(found[active]);
+      } else if (e.key === "Escape" && input.value) {
+        // Dolu kutuda Esc pencereyi kapatmaz, yazılanı siler.
+        e.stopPropagation();
+        input.value = "";
+        list.hidden = true;
+      }
+    },
+  });
+  return h("div", { className: "picker" }, input, list);
+}
+
+function check(label: string, on: boolean, change: (on: boolean) => void) {
+  return h("label", { className: "check" },
+    h("input", { type: "checkbox", checked: on, onchange: (e: Event) => change((e.target as HTMLInputElement).checked) }), label);
+}
+
+function triple(label: string, value: boolean | undefined, change: (value: boolean | undefined) => void, hint: string) {
+  const options: Array<[string, string]> = [["", t("any")], ["true", t("yes")], ["false", t("no")]];
+  const select = h("select", {
+    onchange: () => change(select.value === "" ? undefined : select.value === "true"),
+  }, ...options.map(([v, text]) => h("option", { value: v }, text)));
+  select.value = String(value ?? "");
+  return h("label", { title: hint }, label, " ", select);
+}
+
+function row(filter: Filter, remove: () => void, changed: () => void) {
+  const isName = filter.kind === "prop" || (filter.tag === "pseudo" && !filter.added);
+  const [turkish, english] = isName ? both(filter.label as Key) : [filter.turkish ?? toTurkish(filter.label), filter.label];
+  const text = language === "en" ? english : turkish;
+
+  const box = h("input", { type: "checkbox", checked: filter.on, onchange: () => setOn(box.checked) });
+  const node = h("li", { className: filter.on ? "on" : "" });
+  const setOn = (on: boolean) => {
+    filter.on = box.checked = on;
+    node.className = on ? "on" : "";
+    changed();
+  };
+  const input = (side: "min" | "max") => h("input", {
+    type: "number", step: "any", placeholder: t(side), ariaLabel: `${text} ${t(side)}`, value: filter[side] ?? "",
+    oninput: (e: Event) => {
+      const raw = (e.target as HTMLInputElement).value;
+      filter[side] = raw === "" ? undefined : Number(raw);
+      setOn(true);
+    },
+  });
+
+  node.append(
+    h("label", {}, box, badge(filter.tier),
+      h("span", { className: "text" }, ...inLanguage(turkish, english)),
+      filter.tag && filter.tag !== "explicit" && h("span", { className: `tag ${filter.tag}` }, t(`tag_${filter.tag}` as Key))),
+    filter.value !== undefined || (filter.added && filter.option === undefined && (isName || filter.label.includes("#")))
+      ? h("span", { className: "range" }, input("min"), input("max")) : "",
+    h("button", { type: "button", className: "remove", title: t("removeStat"), ariaLabel: `${t("removeStat")}: ${text}`, onclick: remove }, "×"));
+  return node;
+}
+
+type Visit = (seller: string) => void;
+const sellerCell = (name: string, visit: Visit) => h("td", { className: "seller" },
+  h("button", { type: "button", className: "link", title: t("sellerSite", { s: name }), onclick: () => visit(name) }, `${name} ↗`));
+
+async function showListings(root: HTMLElement, query: string, total: number, ids: string[], visit: Visit) {
+  const body = h("tbody");
+  const more = h("button", { onclick: () => load() }, t("more"));
+  let shown = 0;
+
+  const load = async () => {
+    more.disabled = true;
+    let wait = 0;
+    try {
+      const page = ids.slice(shown, shown + PAGE);
+      const { result } = await api.fetch(page, query);
+      shown += page.length;
+      body.append(...result.filter((l): l is Listing => !!l).map((l) => listingRow(l, visit)));
+    } catch (error) {
+      wait = waitSeconds(error);
+      if (!shown) throw error;
+      body.append(h("tr", {}, h("td", { colSpan: 3 }, errorText(error))));
+    }
+    more.hidden = shown >= ids.length;
+    countdown(more, wait, t("more"));
+  };
+  await load();
+  root.replaceChildren(
+    h("p", { className: "count" }, t(total >= 10000 ? "manyResults" : "results", { n: total })),
+    table([t("price"), t("listed"), t("seller")], body), more);
+}
+
+function listingRow({ listing, item }: Listing, visit: Visit) {
+  const price = listing.price;
+  return h("tr", { title: [item.name, item.typeLine].filter(Boolean).join(" ") },
+    h("td", { className: "price" }, price ? `${price.amount} ${price.currency}` : t("noPrice")),
+    h("td", {}, age(listing.indexed)),
+    sellerCell(listing.account.name, visit));
+}
+
+function showExchange(root: HTMLElement, found: ExchangeResult, visit: Visit) {
+  const offers = Object.values(found.result).flatMap(({ listing }) => listing.offers.map((o) => ({ ...o, listing })));
+  if (!offers.length) return void root.replaceChildren(message(t("noResults")));
+  const unit = (o: (typeof offers)[number]) => o.exchange.amount / o.item.amount;
+  const tables = HAVE.flatMap((currency) => {
+    const list = offers.filter((o) => o.exchange.currency === currency).sort((a, b) => unit(a) - unit(b)).slice(0, 8);
+    if (!list.length) return [];
+    return table([t("price"), t("stock"), t("seller")], h("tbody", {}, ...list.map((o) =>
+      h("tr", {},
+        h("td", { className: "price" }, `${round(unit(o))} ${currency}`, h("small", {}, `${o.exchange.amount} : ${o.item.amount}`)),
+        h("td", {}, String(o.item.stock)),
+        sellerCell(o.listing.account.name, visit)))));
+  });
+  root.replaceChildren(h("p", { className: "count" }, t("results", { n: found.total })), ...tables);
+}
+
+const round = (n: number) => Number(n.toPrecision(3));
+const table = (heads: string[], body: HTMLElement) =>
+  h("table", {}, h("thead", {}, h("tr", {}, ...heads.map((x) => h("th", {}, x)))), body);
+
+function age(iso: string) {
+  const minutes = Math.max(1, Math.round((Date.now() - Date.parse(iso)) / 60000));
+  if (minutes < 60) return t("ago_m", { n: minutes });
+  return minutes < 1440 ? t("ago_h", { n: Math.round(minutes / 60) }) : t("ago_d", { n: Math.round(minutes / 1440) });
+}
+
+const waitSeconds = (error: unknown) => {
+  const e = error as Partial<TradeError> & { seconds?: number };
+  return e?.kind === "rate_limit" ? e.seconds ?? 0 : 0;
+};
+
+export function errorText(error: unknown): string {
+  const e = error as TradeError;
+  if (e?.kind === "rate_limit") return t("rateLimit", { n: e.seconds });
+  if (e?.kind === "network") return t("network");
+  return t("site", { m: e?.message ?? String(error) });
+}
+
+function countdown(button: HTMLButtonElement, seconds: number, label: string) {
+  button.disabled = seconds > 0;
+  button.textContent = seconds > 0 ? t("wait", { n: seconds }) : label;
+  if (seconds > 0) setTimeout(() => countdown(button, seconds - 1, label), 1000);
+}

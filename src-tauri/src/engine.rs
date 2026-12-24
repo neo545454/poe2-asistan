@@ -1,0 +1,264 @@
+//! PoB2 hesap motoru. Motor yaklaşık 250 MB bellek tuttuğu için ayrı bir süreçte çalışır:
+//! ilk istekte açılır, bir süre kullanılmayınca kapanır, çökerse program etkilenmez.
+use base64::{prelude::{BASE64_STANDARD as STANDARD, BASE64_STANDARD_NO_PAD as STANDARD_NO_PAD}, Engine as _};
+use mlua::{Function, Lua, LuaOptions, LuaString, StdLib};
+use serde_json::{json, Value};
+use std::{
+    cell::RefCell,
+    io::{BufRead, BufReader, Cursor, Read, Write},
+    os::windows::process::CommandExt,
+    process::{Child, ChildStdin, Command, Stdio},
+    sync::{mpsc, Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+/// Program bu argümanla açılırsa pencere yerine motor çalışır.
+pub const ARGUMENT: &str = "--engine";
+const PACKAGE: &[u8] = include_bytes!("../engine/pob.zip");
+const SCRIPT: &str = include_str!("../engine/engine.lua");
+const IDLE: Duration = Duration::from_secs(10 * 60);
+const TIMEOUT: Duration = Duration::from_secs(60);
+/// Yapıştırılan bozuk veya kötü niyetli kod belleği doldurmasın.
+const MAX_CODE: u64 = 20 * 1024 * 1024;
+
+fn start() -> mlua::Result<(Lua, Function)> {
+    let archive = zip::ZipArchive::new(Cursor::new(PACKAGE)).map_err(mlua::Error::external)?;
+    let archive = RefCell::new(archive);
+    let lua = Lua::new_with(StdLib::ALL_SAFE, LuaOptions::default())?;
+    let read = lua.create_function(move |lua, name: String| {
+        let mut archive = archive.borrow_mut();
+        let Ok(mut file) = archive.by_name(&name) else { return Ok(None) };
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        lua.create_string(&bytes).map(Some)
+    })?;
+    let inflate = lua.create_function(|lua, data: LuaString| {
+        let mut bytes = Vec::new();
+        match flate2::read::ZlibDecoder::new(&data.as_bytes()[..]).take(MAX_CODE).read_to_end(&mut bytes) {
+            Ok(_) => lua.create_string(&bytes).map(Some),
+            Err(_) => Ok(None),
+        }
+    })?;
+    let deflate = lua.create_function(|lua, data: LuaString| {
+        let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(&data.as_bytes())?;
+        lua.create_string(encoder.finish()?)
+    })?;
+    let encode = lua.create_function(|_, data: LuaString| Ok(STANDARD.encode(data.as_bytes())))?;
+    let decode = lua.create_function(|lua, data: LuaString| {
+        // Kopyalanan kodun sonundaki "=" eksik olabilir, içine satır sonu karışabilir.
+        let text: Vec<u8> = data.as_bytes().iter().copied().filter(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/')).collect();
+        STANDARD_NO_PAD.decode(text).ok().map(|bytes| lua.create_string(bytes)).transpose()
+    })?;
+    let handle = lua.load(SCRIPT).set_name("@engine.lua").call((read, inflate, deflate, encode, decode))?;
+    Ok((lua, handle))
+}
+
+/// Motor süreci: her satırda bir istek okur, bir yanıt yazar. Ana program kapanınca girdi biter ve süreç kapanır.
+pub fn serve() {
+    let engine = start();
+    let mut out = std::io::stdout();
+    for line in std::io::stdin().lock().lines() {
+        let Ok(line) = line else { return };
+        let reply = match &engine {
+            Ok((_, handle)) => handle.call::<String>(line).map_err(|e| e.to_string()),
+            Err(e) => Err(e.to_string()),
+        }
+        .unwrap_or_else(|message| json!({ "error": { "code": "engine", "message": message } }).to_string());
+        if writeln!(out, "{reply}").and_then(|_| out.flush()).is_err() {
+            return;
+        }
+    }
+}
+
+struct Process {
+    child: Child,
+    input: ChildStdin,
+    replies: mpsc::Receiver<String>,
+    used: Instant,
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Process {
+    fn open() -> std::io::Result<Self> {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        // Hesap sırasında oyunun kareleri düşmesin.
+        const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x4000;
+        let mut child = Command::new(std::env::current_exe()?)
+            .arg(ARGUMENT)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS)
+            .spawn()?;
+        let (input, output) = (child.stdin.take().expect("stdin"), child.stdout.take().expect("stdout"));
+        let (send, replies) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(output).lines().map_while(Result::ok) {
+                if send.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        Ok(Self { child, input, replies, used: Instant::now() })
+    }
+
+    /// Yanıt gelmezse hata döner; süreç artık kullanılmaz.
+    fn ask(&mut self, request: &Value) -> Result<Result<Value, Value>, String> {
+        writeln!(self.input, "{request}").and_then(|_| self.input.flush()).map_err(|e| e.to_string())?;
+        let reply = self.replies.recv_timeout(TIMEOUT).map_err(|e| e.to_string())?;
+        self.used = Instant::now();
+        let mut reply: Value = serde_json::from_str(&reply).map_err(|e| e.to_string())?;
+        Ok(match reply.get_mut("error") {
+            Some(error) => Err(error.take()),
+            None => Ok(reply["ok"].take()),
+        })
+    }
+}
+
+#[derive(Default)]
+struct State {
+    process: Option<Process>,
+    /// Açık süreçte yüklü olan karakter isteği.
+    loaded: Option<Value>,
+}
+
+#[derive(Clone, Default)]
+pub struct Engine(Arc<Mutex<State>>);
+
+impl Engine {
+    /// Karakter yüklü değilse önce onu yükler. `request` boşsa yalnızca karakterin kendisi döner.
+    pub fn ask(&self, character: &Value, request: Option<Value>) -> Result<Value, Value> {
+        let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let result = state.ask(character, request.as_ref());
+        let broken = |message| json!({ "code": "engine", "message": message });
+        result.unwrap_or_else(|message| {
+            *state = State::default();
+            Err(broken(message))
+        })
+    }
+
+    pub fn close_when_idle(&self) {
+        if let Ok(mut state) = self.0.try_lock() {
+            if state.process.as_ref().is_some_and(|p| p.used.elapsed() > IDLE) {
+                *state = State::default();
+            }
+        }
+    }
+}
+
+impl State {
+    fn ask(&mut self, character: &Value, request: Option<&Value>) -> Result<Result<Value, Value>, String> {
+        if self.process.is_none() {
+            self.loaded = None;
+            self.process = Some(Process::open().map_err(|e| e.to_string())?);
+        }
+        let process = self.process.as_mut().expect("süreç");
+        if request.is_none() || self.loaded.as_ref() != Some(character) {
+            self.loaded = None;
+            match process.ask(character)? {
+                Ok(info) => {
+                    self.loaded = Some(character.clone());
+                    if request.is_none() {
+                        return Ok(Ok(info));
+                    }
+                }
+                Err(error) => return Ok(Err(error)),
+            }
+        }
+        process.ask(request.expect("istek"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn call(handle: &Function, request: Value) -> Value {
+        serde_json::from_str(&handle.call::<String>(request.to_string()).unwrap()).unwrap()
+    }
+
+    const BUILD: &str = r#"<PathOfBuilding2><Build level="50" className="Warrior" ascendClassName="None" targetVersion="0_1" mainSocketGroup="1"></Build>
+<Tree activeSpec="1"><Spec title="" treeVersion="1_0" classId="6" ascendClassId="0" nodes=""></Spec></Tree></PathOfBuilding2>"#;
+
+    #[test]
+    fn compares_items_and_rejects_bad_input() {
+        let (_lua, handle) = start().unwrap();
+        assert_eq!(call(&handle, json!({ "cmd": "compare", "item": "x" }))["error"]["code"], "no_build");
+        assert_eq!(call(&handle, json!({ "cmd": "load", "code": "abc" }))["error"]["code"], "bad_code");
+        assert_eq!(call(&handle, json!({ "cmd": "load", "code": BUILD.replace("1_0", "0_1") }))["error"]["code"], "old_tree");
+        let info = call(&handle, json!({ "cmd": "load", "code": BUILD }));
+        assert_eq!(info["ok"]["level"], 50, "{info}");
+        let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(BUILD.as_bytes()).unwrap();
+        let code = STANDARD.encode(encoder.finish().unwrap()).replace('+', "-").replace('/', "_");
+        assert_eq!(call(&handle, json!({ "cmd": "load", "code": code }))["ok"]["level"], 50);
+        assert_eq!(call(&handle, json!({ "cmd": "compare", "item": "merhaba" }))["error"]["code"], "bad_item");
+        let found = call(&handle, json!({ "cmd": "compare", "item": "Item Class: Rings\nRarity: Rare\nX Y\nRuby Ring\n--------\n+100 to maximum Life\n+20% to Cold Resistance" }));
+        let slots = found["ok"]["slots"].as_array().unwrap();
+        assert!(slots.len() >= 2, "{found}");
+        let get = |when: &str, stat: &str| slots[0][when][stat].as_f64().unwrap();
+        assert_eq!(get("after", "Life") - get("before", "Life"), 100.0);
+        assert_eq!(get("after", "ColdResist") - get("before", "ColdResist"), 20.0);
+    }
+
+    #[test]
+    fn suggests_improvements_without_changing_the_character() {
+        let (_lua, handle) = start().unwrap();
+        assert_eq!(call(&handle, json!({ "cmd": "improve", "part": "passives" }))["error"]["code"], "no_build");
+        call(&handle, json!({ "cmd": "load", "code": BUILD }));
+        let before = call(&handle, json!({ "cmd": "stats" }));
+        let found = call(&handle, json!({ "cmd": "improve", "part": "passives", "goal": "ehp" }));
+        let points = found["ok"]["points"].as_array().unwrap();
+        assert!(!points.is_empty(), "{found}");
+        for entry in points {
+            assert!(entry["after"]["TotalEHP"].as_f64() >= entry["before"]["TotalEHP"].as_f64(), "{entry}");
+            assert!(entry["points"].as_u64().unwrap() <= 6 && entry["target"]["notable"] == true, "{entry}");
+        }
+        // Boş karakterde sökülecek pasif, support ve item yoktur; listeler boş dizi olarak gelmelidir.
+        assert_eq!(found["ok"]["swaps"], json!([]));
+        for part in ["supports", "items"] {
+            assert_eq!(call(&handle, json!({ "cmd": "improve", "part": part, "goal": "dps" }))["ok"][part], json!([]));
+        }
+        assert_eq!(call(&handle, json!({ "cmd": "improve", "part": "x" }))["error"]["code"], "engine");
+        assert_eq!(call(&handle, json!({ "cmd": "stats" })), before);
+    }
+
+    /// Gerçek PoB2 kodlarında kayıtlı değerlerle motorun sonuçlarını karşılaştırır.
+    /// POB_CODES klasöründeki her .xml için: cargo test --release pob2_results -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn pob2_results_match_saved_values() {
+        let dir = std::env::var("POB_CODES").expect("POB_CODES");
+        let (_lua, handle) = start().unwrap();
+        let (mut same, mut different) = (0, 0);
+        for path in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "xml")) {
+            let xml = std::fs::read_to_string(&path).unwrap();
+            let begin = Instant::now();
+            let info = call(&handle, json!({ "cmd": "load", "code": xml }));
+            println!("{} {} {:?} {}", path.file_stem().unwrap().to_string_lossy(), info["ok"]["ascendancy"], begin.elapsed(), info["error"]);
+            assert!(info["error"].is_null(), "{info}");
+            let stats = call(&handle, json!({ "cmd": "stats" }));
+            for part in xml.split("<PlayerStat ").skip(1) {
+                let attribute = |name: &str| part.split(&format!("{name}=\"")).nth(1).and_then(|s| s.split('"').next()).unwrap_or("");
+                let (name, Ok(saved)) = (attribute("stat"), attribute("value").parse::<f64>()) else { continue };
+                let Some(ours) = stats["ok"][name].as_f64() else {
+                    if saved.is_finite() && saved != 0.0 { println!("   {name}: PoB2 {saved}, bizde yok"); }
+                    continue;
+                };
+                if (ours - saved).abs() <= 1e-6 * saved.abs().max(1.0) { same += 1 } else {
+                    different += 1;
+                    println!("   {name}: PoB2 {saved}, biz {ours}");
+                }
+            }
+        }
+        println!("aynı {same}, farklı {different}");
+        assert!(same > 0 && different * 100 < same, "sonuçlar PoB2 ile uyuşmuyor");
+    }
+}

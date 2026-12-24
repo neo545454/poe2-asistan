@@ -1,0 +1,509 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, test } from "vitest";
+import { cardFromText } from "../src/core/card";
+import { GameData } from "../src/core/data";
+import { highlightParts } from "../src/core/highlight";
+import { parseItem } from "../src/core/parser";
+import { buildExchange, buildQuery, createSearch, limits, siteUrl } from "../src/core/query";
+import { change, dps, formatStat, statName } from "../src/core/stats";
+import { uncalculated } from "../src/ui/compare";
+import { type Passive, passiveFromScreen } from "../src/core/passive";
+import { parsePatch } from "../src/core/patch";
+import { addPatchLines, patchTurkish } from "../src/core/patch-tr";
+import patchLines from "../public/data/patch-tr.json";
+import { findStats, statChoices, toFilter } from "../src/core/stat-search";
+import { type GemName, type ScreenLine, cardFromScreen } from "../src/core/screen";
+import { addDescriptions, addGemLines, toTurkish, translateLine, translateLines, translateStat } from "../src/core/turkish";
+
+const read = (path: string) => JSON.parse(readFileSync(path, "utf8"));
+const data = new GameData(read("public/data/stats.json"), read("public/data/items.json"));
+const texts: Record<string, string> = read("tests/items.json");
+const item = (name: string) => parseItem(texts[name], data)!;
+const search = (name: string, percent = 10) => createSearch(item(name), percent);
+
+describe("ayrıştırma", () => {
+  test("yay: değerler, temel item ve özellikler", () => {
+    const bow = item("RareItem");
+    expect(bow).toMatchObject({ rarity: "Rare", name: "Oblivion Strike", base: "Rider Bow", category: "Bow" });
+    expect(bow.props).toMatchObject({ physical: 48.5, elemental: 86, crit: 5, aps: 1.2, itemLevel: 80 });
+    expect(bow.mods.map((m) => m.value)).toEqual([43.5, 31.5, 11, 57, 15]);
+    expect(bow.mods.every((m) => m.stat)).toBe(true);
+  });
+
+  test("büyülü item'ın temel adı içinden bulunur", () => {
+    expect(item("MagicItem")).toMatchObject({ base: "Temple Maul", category: "Two Hand Mace" });
+    expect(item("NormalItem").base).toBe("Divine Crown");
+  });
+
+  test("binlik ayırıcı, fractured, desecrated ve rune", () => {
+    const xbow = item("HighDamageRareItem");
+    expect(xbow.props).toMatchObject({ physical: 728.5, quality: 29, sockets: 2 });
+    expect(xbow.mods.map((m) => m.type)).toEqual(
+      ["rune", "implicit", "explicit", "explicit", "explicit", "desecrated", "fractured", "explicit", "explicit"]);
+  });
+
+  test("unique'in açıklama yazısı özellik sayılmaz", () => {
+    const focus = item("UniqueItem");
+    expect(focus).toMatchObject({ isUnique: true, name: "The Eternal Spark", base: "Crystal Focus" });
+    expect(focus.mods).toHaveLength(5);
+  });
+
+  test("azaltma negatif değer olarak okunur", () => {
+    expect(item("TwoImplicitItem").mods[0].value).toBe(-14);
+  });
+
+  test("gem ve waystone", () => {
+    expect(item("MetaSkillGem")).toMatchObject({ isGem: true, base: "Mirage Archer", mods: [] });
+    expect(item("MetaSkillGem").props).toMatchObject({ gemLevel: 14, sockets: 4 });
+    expect(item("RareMap").props.mapTier).toBe(14);
+  });
+
+  test("item olmayan metin reddedilir", () => {
+    expect(parseItem("merhaba", data)).toBeUndefined();
+    expect(parseItem("", data)).toBeUndefined();
+  });
+
+  test("hiçbir özellik sessizce kaybolmaz", () => {
+    for (const name of Object.keys(texts)) {
+      const parsed = item(name);
+      expect(parsed, name).toBeDefined();
+      const s = createSearch(parsed, 10);
+      const shown = s.filters.filter((f) => f.kind === "stat" && f.tag !== "pseudo").flatMap((f) => f.label.split("\n")).length;
+      const lines = parsed.mods.flatMap((m) => m.text.split("\n")).length;
+      expect(shown + s.unmatched.flatMap((m) => m.text.split("\n")).length, name).toBe(lines);
+    }
+  });
+});
+
+describe("arama", () => {
+  test("varsayılan min değerin %10 altı", () => {
+    expect(limits(161, 1, 10, false)).toEqual({ min: 144 });
+    expect(limits(4.4, 1, 10, true)).toEqual({ min: 3.96 });
+    expect(limits(100, 1, 10, false)).toEqual({ min: 90 });
+    expect(limits(-14, -1, 10, false)).toEqual({ max: -12 });
+    expect(limits(7, 1, 10, false)).toEqual({ min: 7 });
+    expect(limits(1, 1, 10, false)).toEqual({ min: 1 });
+    expect(limits(-20, 1, 10, false)).toEqual({ min: -22 });
+  });
+
+  test("fiziksel DPS %20 kaliteye tamamlanır", () => {
+    expect(search("HighDamageRareItem").filters.find((f) => f.label === "pdps")!.value).toBe(Math.round(728.5 * 2.07));
+    expect(search("RareItem").filters.find((f) => f.label === "pdps")!.value).toBe(Math.round(48.5 * 1.2 * 1.2));
+  });
+
+  test("aynı özellik toplanır", () => {
+    const phys = search("HighDamageRareItem").filters.find((f) => f.label.startsWith("173("));
+    expect(phys).toMatchObject({ value: 251, ids: ["explicit.stat_1509134228"] });
+  });
+
+  test("nadir item sorgusu", () => {
+    const s = search("TwoImplicitItem");
+    const q = buildQuery(s, "securable");
+    expect(q.query).not.toHaveProperty("type");
+    expect(q.query.filters.type_filters.filters).toEqual({ category: { option: "accessory.belt" }, rarity: { option: "nonunique" } });
+    const ids = q.query.stats.flatMap((g: any) => g.filters.map((f: any) => f.id));
+    expect(ids).toContain("explicit.stat_3299347043");
+    expect(ids).toContain("pseudo.pseudo_total_elemental_resistance");
+  });
+
+  test("unique ada, gem seviyeye göre aranır", () => {
+    expect(buildQuery(search("UniqueItem"), "securable").query).toMatchObject({ name: "The Eternal Spark", type: "Crystal Focus" });
+    const gem = buildQuery(search("MetaSkillGem"), "securable").query;
+    expect(gem).toMatchObject({ type: "Mirage Archer" });
+    expect(gem.filters.misc_filters.filters.gem_level).toEqual({ min: 14, max: undefined });
+  });
+
+  test("kapatılan özellik sorguya girmez", () => {
+    const s = search("TwoImplicitItem");
+    s.filters.forEach((f) => (f.on = false));
+    expect(buildQuery(s, "any").query.stats).toEqual([{ type: "and", filters: [] }]);
+  });
+});
+
+describe("Türkçe", () => {
+  test.each([
+    ["+161(150-174) to maximum Life", "Maksimum Can +161(150-174)"],
+    ["+32(31-35)% to Fire Resistance", "Ateş Direnci +%32(31-35)"],
+    ["173(170-179)% increased Physical Damage", "Fiziksel Hasar %173(170-179) artar"],
+    ["20% reduced Attribute Requirements", "Nitelik Gereksinimleri %20 azalır"],
+    ["Adds 5(1-5) to 82(62-89) Lightning Damage", "Yıldırım Hasarına 5(1-5) – 82(62-89) ekler"],
+    ["+7 to Level of all Projectile Skills", "Tüm Mermi Yeteneklerinin Seviyesi +7"],
+    ["40% increased Mana Regeneration Rate while stationary", "Hareketsizken Mana Yenilenme Hızı %40 artar"],
+    ["Minions deal 30% increased Damage", "Minyonlar: Hasar %30 artar"],
+    ["Gain 28(28-30)% of Damage as Extra Cold Damage", "Hasarın %28(28-30) kadarı ek Soğuk Hasarı olarak kazanılır"],
+    ["Has 2(1-3) Charm Slots", "2(1-3) Tılsım Yuvası var"],
+  ])("%s", (en, tr) => expect(translateStat(en)).toBe(tr));
+
+  test("bilinmeyen satır İngilizce kalır", () => {
+    expect(translateLine("Flibber the wug")).toEqual({ source: "Flibber the wug", text: "Flibber the wug", translated: false });
+  });
+  test("etiketler", () => {
+    expect(translateLine("Spell, Lightning, Chaining").text).toBe("Büyü, Yıldırım, Seken");
+    expect(translateLine("Requires: Level 45, 57 (augmented) Str").text).toBe("Gereken: Seviye 45, 57 (güçlendirilmiş) Güç");
+    expect(translateLine("Item Level: 80").text).toBe("Item Seviyesi: 80");
+    expect(translateLine("36% increased Physical Damage (rune)").text).toBe("Fiziksel Hasar %36 artar");
+  });
+
+  describe("gem açıklamaları", () => {
+    const gems: Record<string, string> = read("public/data/gems-tr.json");
+    addDescriptions(gems);
+
+    test("her açıklama tek parça ve satır satır çevrilir", () => {
+      expect(Object.keys(gems).length).toBeGreaterThanOrEqual(876);
+      for (const [en, tr] of Object.entries(gems)) {
+        expect(tr.split("\n").length, en).toBe(en.split("\n").length);
+        expect(translateLine(en.replaceAll("\n", " ")).translated, en).toBe(true);
+        for (const line of en.split("\n")) expect(translateLine(line.trim()).translated, line).toBe(true);
+      }
+    });
+    test("sayılar çeviride korunur", () => {
+      const digits = (s: string) => (s.match(/\d+/g) ?? []).sort();
+      for (const [en, tr] of Object.entries(gems)) expect(digits(tr), en).toEqual(digits(en));
+    });
+    test("açıklama kendi çevirisini verir", () => {
+      expect(translateLine("Supports Attacks, causing them to Attack faster.").text).toBe("Saldırıları destekler; daha hızlı Saldırtır.");
+    });
+  });
+
+  describe("gem istatistik satırları", () => {
+    const lines: Record<string, string | [string, string[]]> = read("public/data/gem-lines-tr.json");
+    addGemLines(lines);
+
+    test("her kalıp sayılarıyla dolar", () => {
+      expect(Object.keys(lines).length).toBeGreaterThan(2000);
+      for (const [key, line] of Object.entries(lines)) {
+        const fixed = Array.isArray(line) ? line[1] : [];
+        let i = 0;
+        const { text, translated } = translateLine(key.replace(/#/g, () => fixed[i++] || `${10 + i}`));
+        expect(translated, key).toBe(true);
+        expect(text, key).not.toMatch(/#|undefined/);
+      }
+    });
+    test.each([
+      ["Explosion radius is 2.4 metres", "Patlama yarıçapı 2.4 metre"],
+      ["+0.3 metres to Impact radius", "Çarpma yarıçapı +0.3 metre"],
+      ["Limit 3 Tornadoes", "En fazla 3 Hortum"],
+      ["Deals 12 to 34 Fire Damage", "12 – 34 Ateş Hasarı verir"],
+      ["Converts 40% of Physical damage to Fire damage", "Fiziksel hasarın %40'ı Ateş hasarına dönüşür"],
+      ["Converts 20% of Physical damage to Cold damage", "Fiziksel hasarın %20'si Soğuk hasarına dönüşür"],
+      ["Converts 100% of Physical damage to Cold damage", "Fiziksel hasarın %100'ü Soğuk hasarına dönüşür"],
+      ["Sends out 3 Disks every 2 seconds", "2 saniyede 3 Disk gönderir"],
+      ["Minions from Supported Skills take 15% less Damage", "Desteklenen Yeteneklerin Minyonları: Alınan Hasar %15 daha az (çarpan)"],
+    ])("%s", (en, tr) => expect(translateLine(en).text).toBe(tr));
+
+    test("bölünmüş cümle birleştirilir, komşu satırlar ayrı kalır", () => {
+      expect(translateLines(["Chains 2 times", "20% more damage and 10% less", "attack speed while Dual Wielding", "Pierces all Targets"]).map((l) => l.text)).toEqual([
+        "2 kez Seker", "Çift Silah kuşanırken hasar %20 daha fazla, saldırı hızı %10 daha az", "Tüm hedefleri Deler",
+      ]);
+    });
+  });
+
+  test.each([
+    ["Attack, Projectile, AoE, Fire, Chaos, Duration, Repeatable", "Saldırı, Mermi, Alan, Ateş, Kaos, Süreli, Tekrarlanabilir"],
+    ["16 Levels from Gem", "Gem'den 16 Seviye"],
+    ["+2 Levels from Global Modifiers (augmented)", "Genel Özelliklerden +2 Seviye (güçlendirilmiş)"],
+    ["+1 Level from Support (augmented)", "Destekten +1 Seviye (güçlendirilmiş)"],
+    ["Requires: Bow", "Gereken: Yay"],
+    ["Requires: One Hand Sword, Two Hand Sword", "Gereken: Tek El Kılıç, Çift El Kılıç"],
+    ["Arrow", "Ok"],
+    ["Mirage Archer", "Mirage Archer"],
+  ])("gem kartı: %s", (en, tr) => expect(translateLine(en)).toMatchObject({ text: tr, translated: true }));
+});
+
+describe("siteye bağlantı", () => {
+  const league = "Conquerors of Wraeclast";
+  const query = (url: string) => JSON.parse(new URL(url).searchParams.get("q")!);
+
+  test("satıcı bağlantısı aynı aramayı o satıcıyla sınırlar", () => {
+    const found = search("HighDamageRareItem");
+    const all = buildQuery(found, "securable"), one = buildQuery(found, "securable", "İsim & #1234");
+    expect(all.query.filters.trade_filters.filters).toEqual({ collapse: { option: "true" } });
+    expect(one.query.filters.trade_filters.filters).toEqual({ account: { input: "İsim & #1234" } });
+    expect(one.query.stats).toEqual(all.query.stats);
+    const url = siteUrl("search", league, one);
+    expect(url).toMatch(/^https:\/\/www\.pathofexile\.com\/trade2\/search\/poe2\/Conquerors%20of%20Wraeclast\?q=/);
+    expect(query(url)).toEqual(JSON.parse(JSON.stringify(one)));
+  });
+  test("para araması sitenin beklediği biçimde gider", () => {
+    expect(query(siteUrl("exchange", league, buildExchange("divine", ["exalted"], "a#1")))).toEqual({
+      exchange: { status: { option: "online" }, have: ["exalted"], want: ["divine"], account: "a#1" },
+    });
+  });
+  test("varsayılan aramaların adresi tarayıcıya sığar", () => {
+    for (const name of ["HighDamageRareItem", "ArmourHighValueRareItem", "WandRareItem", "UniqueItem", "MetaSkillGem"]) {
+      const url = siteUrl("search", league, buildQuery(search(name), "securable", "uzunca_isim#1234"));
+      expect(url.length, name).toBeLessThan(2000);
+    }
+  });
+});
+
+describe("açıklama penceresi", () => {
+  const texts: Record<string, string> = read("public/data/gems-tr.json");
+  const texts_: Record<string, string> = read("tests/items.json");
+  const names: GemName[] = read("public/data/gem-names.json");
+  addDescriptions(texts);
+  addGemLines(read("public/data/gem-lines-tr.json"));
+
+  test("item özelliği kademesini üstündeki bilgi satırından alır", () => {
+    const card = cardFromText("Item Class: Rings\nRarity: Rare\nDoom Loop\nRuby Ring\n--------\nItem Level: 80\n--------\n{ Prefix Modifier \"Hale\" (Tier: 3) — Life }\n+45(40-49) to maximum Life\n{ Suffix Modifier \"x\" (Tier: 1) — Fire }\n+40% to Fire Resistance", names);
+    expect(card).toMatchObject({ name: "Doom Loop", base: "Ruby Ring", rarity: "rare" });
+    expect(card.sections[0][0].kind).toBe("prop");
+    expect(card.sections[1].map((r) => [r.tier, r.translated])).toEqual([[3, true], [1, true]]);
+  });
+
+  test("çok satırlı özelliğin her satırı kademesini gösterir", () => {
+    const card = cardFromText(texts_.HighDamageRareItem, names);
+    const accuracy = card.sections.flat().find((r) => r.source.includes("Accuracy Rating"));
+    expect(accuracy?.tier).toBe(1);
+  });
+
+  test("bozulmuş ayarı aramaya kendiliğinden girmez", () => {
+    for (const name of Object.keys(texts_)) {
+      const found = parseItem(texts_[name], data);
+      if (found) expect(JSON.stringify(buildQuery(createSearch(found, 10), "any"))).not.toContain('"corrupted"');
+    }
+  });
+
+  test("unique'te değişken değerler baştan seçilir, verilen yetenek eşleşir", () => {
+    const text = ["Item Class: Bows", "Rarity: Unique", "The Flame of Hope", "Tribal Bow", "--------", "Item Level: 81", "--------",
+      "Grants Skill: Level 17 Blazing Vortex (Max Level 18)", "--------", "{ Unique Modifier }", "17(13-18)% increased Attack Speed",
+      "{ Unique Modifier }", "Ignites you inflict deal Damage 91(50-100)% faster",
+      "{ Unique Modifier }", "Avatar of Fire — Unscalable Value"].join("\n");
+    const found = createSearch(parseItem(text, data)!, 10);
+    expect(found.unmatched).toEqual([]);
+    expect(found.filters.filter((f) => f.on).map((f) => [f.label, f.min])).toEqual([["17(13-18)% increased Attack Speed", 15], ["Ignites you inflict deal Damage 91(50-100)% faster", 81]]);
+    expect(found.filters.some((f) => f.label === "Avatar of Fire")).toBe(true);
+    expect(translateLine("Grants Skill: Level 17 Blazing Vortex (Max Level 18)").text).toBe("Verdiği Yetenek: Seviye 17 Blazing Vortex (Maks. Seviye 18)");
+    expect(translateStat("Ignites you inflict deal Damage 91(50-100)% faster")).toBe("Verdiğin Tutuşturmaların hasarı %91(50-100) hızlanır");
+  });
+
+  test("sayılar ve hasar türleri iki dilde de vurgulanır", () => {
+    expect(highlightParts("%30 artırılmış Ateş Hasarı", "tr")).toEqual([["num", "%30"], " artırılmış ", ["fire", "Ateş Hasarı"]]);
+    expect(highlightParts("Canavar 5 Can", "tr")).toEqual(["Canavar ", ["num", "5"], " ", ["life", "Can"]]);
+    expect(highlightParts("Fire a noxious arrow", "en")).toEqual(["Fire a noxious arrow"]);
+    expect(highlightParts("Can deal Cold Damage", "en")).toEqual(["Can deal ", ["cold", "Cold Damage"]]);
+  });
+
+  // Windows OCR'ının gerçek bir oyun görüntüsünden okuduğu yazılar
+  const line = (text: string, y: number, x: number, left = 0.05): ScreenLine => ({ text, y, x, left, height: 0.02 });
+  const screen = [
+    line("ROCKP", 0.05, 0.9, 0.85), line("POTENT EXPOSURE", 0.1, 0.2), line("Support", 0.16, 0.1), line("Spell", 0.2, 0.08),
+    line("CATEGORY: POTENT EXPOSURE", 0.24, 0.2), line("SUPPORT REQUIREMENTS: +5 INT (35)", 0.28, 0.21),
+    line("Supports Skills which can inflict Exposure on targets, increasing the", 0.36, 0.46, 0.1), line("effect of that Exposure.", 0.4, 0.46, 0.3),
+    line("EXPOSURE APPLIED BY SUPPORTED SKILLS HAS 3096 INCREASED EFFECT", 0.48, 0.46, 0.1),
+    line("PLACE INTO A SKILL 'S SUPPORT GEM SOCKET IN THE SKILLS PANEL TO APPLY ITS", 0.56, 0.46, 0.05),
+    line("EFFECTS TO THAT SKILL. YOU CANNOT HAVE MULTIPLE SUPPORT GEMS OF THE SAME", 0.6, 0.46, 0.05),
+    line("CATEGORY SOCKETED WITHIN ONE SKILL.", 0.64, 0.46, 0.25), line("ETED)", 0.7, 0.9, 0.85),
+  ];
+
+  test("yeteneğe takılı destek gem'i ekrandan tanınır", () => {
+    const card = cardFromScreen(screen, names, Object.entries(texts))!;
+    expect(card).toMatchObject({ name: "Potent Exposure", tier: 2 });
+    // Kartın dışındaki yazılar (x: 0.9) alana girmez.
+    expect(card.area!.map((n) => +n.toFixed(2))).toEqual([0.05, 0.1, 0.87, 0.64]);
+    const rows = card.sections.flat();
+    expect(rows.every((r) => r.translated)).toBe(true);
+    expect(rows.find((r) => r.kind === "text")!.source).toBe("Supports Skills which can inflict Exposure on targets, increasing the effect of that Exposure.");
+    expect(rows.find((r) => r.kind === "stat")!.text).toContain("%30");
+    expect(rows.filter((r) => r.kind === "hint")).toHaveLength(1);
+    expect(rows.filter((r) => r.kind === "prop")).toHaveLength(2);
+  });
+
+  test("açıklaması okunamayan gem adından ve gereksinim satırından tanınır", () => {
+    const blurred = screen.map((l) => (/^Supports Skills|^effect of/.test(l.text) ? { ...l, text: "Sxpqorts Skzzls whqch cvn jnflxct Exwvsure" } : l));
+    const card = cardFromScreen(blurred, names, Object.entries(texts));
+    expect(card).toMatchObject({ name: "Potent Exposure", tier: 2 });
+    expect(card!.sections.flat().find((r) => r.kind === "stat")!.text).toContain("%30");
+  });
+
+  test("unique'in özellikleri çevrilir, hikâyesi ve notları gösterilmez", () => {
+    addGemLines(read("public/data/unique-lines-tr.json"));
+    const card = cardFromText(["Item Class: Bows", "Rarity: Unique", "The Flame of Hope", "Gemini Bow", "--------", "Item Level: 80", "--------",
+      "{ Unique Modifier — Chaos }", "Targets can be affected by +1 of your Poisons at the same time",
+      "{ Unique Modifier }", "Ignites inflicted with this Weapon Spread to other", "Enemies that stay within 2 metres for 0.5 seconds",
+      "(Ignite deals Fire Damage", "over time)", "--------", "Even the smallest spark", "can burn a kingdom.", "--------", "Corrupted"].join("\n"), names);
+    const rows = card.sections.flat();
+    expect(rows.every((r) => r.translated)).toBe(true);
+    expect(rows.map((r) => r.text)).toEqual(["Item Seviyesi: 80", "Hedeflerde aynı anda etkin olabilen Zehir sayın +1",
+      "Bu Silahın verdiği Tutuşturmalar, 2 metre içinde 0.5 saniye kalan diğer Düşmanlara Yayılır", "Bozulmuş"]);
+  });
+
+  test("ekranda gem yoksa sonuç yok", () => {
+    expect(cardFromScreen(screen.filter((l) => l.x !== 0.46), names, Object.entries(texts))).toBeUndefined();
+  });
+});
+
+describe("karşılaştırma", () => {
+  test("PoB2 biçimleri", () => {
+    expect(formatStat(1234.7, "d")).toBe("1.234");
+    expect(formatStat(-32, "d%%")).toBe("-%32");
+    expect(formatStat(1.256, ".2fs")).toBe("1,26 sn");
+    expect(formatStat(null, ".0f")).toBe("∞");
+    expect(formatStat(5, "+d%%")).toBe("%5");
+  });
+
+  test("değişim yüzdesi ve yönü", () => {
+    expect(change(100, 112.5)).toEqual({ text: "+%12,5", direction: "up" });
+    expect(change(100, 0)).toEqual({ text: "−%100,0", direction: "down" });
+    expect(change(100, 100)).toEqual({ text: "", direction: "" });
+    expect(change(0, 40)).toEqual({ text: "0 → 40", direction: "up" });
+    expect(change(100, null).direction).toBe("up");
+  });
+
+  test("DPS: tam DPS varsa o, yoksa ana yetenek ve minyonlar", () => {
+    expect(dps({ FullDPS: 10, CombinedDPS: 5 }, { FullDPS: 12, CombinedDPS: 5 })).toEqual([10, 12]);
+    expect(dps({ FullDPS: 0, CombinedDPS: 5, MinionDPS: 3 }, { FullDPS: 0, CombinedDPS: 6, MinionDPS: 3 })).toEqual([8, 9]);
+  });
+
+  test("bilinmeyen değer adı İngilizce kalır", () => {
+    expect(statName("Total Life")[0]).toBe("Toplam Can");
+    expect(statName("Yeni Değer")[0]).toBe("Yeni Değer");
+  });
+
+  test("hesaplanmayan satırlarda hikâye ve not gösterilmez", () => {
+    const unsupported = ["Note: ~b/o 1 aug", "50% reduced Projectile Range", "Countless souls scream"];
+    expect(uncalculated({ unsupported }, ["50(40-60)% reduced Projectile Range", "+5 to Strength"])).toEqual(["50(40-60)% reduced Projectile Range"]);
+    const spread = "Ignites inflicted with this Weapon Spread to other\nEnemies that stay within 2 metres for 0.5 seconds";
+    expect(uncalculated({ unsupported: spread.split("\n") }, [spread])).toEqual([spread]);
+    addGemLines(read("public/data/unique-lines-tr.json"));
+    expect(toTurkish(spread)).toBe("Bu Silahın verdiği Tutuşturmalar, 2 metre içinde 0.5 saniye kalan diğer Düşmanlara Yayılır");
+    expect(uncalculated({ unsupported, active: true }, unsupported)).toEqual([]);
+  });
+});
+
+describe("özellik ekleme", () => {
+  const all = statChoices(data);
+  test("Türkçe, Türkçe harfsiz ve İngilizce arama aynı özelliği bulur", () => {
+    for (const query of ["maksimum can", "MAKSİMUM CAN", "maximum life"]) {
+      expect(findStats(all, query, "Ring", 5).some((c) => c.english === "# to maximum Life")).toBe(true);
+    }
+    expect(findStats(all, "saldiri hizi")[0].turkish).toBe("Saldırı Hızı %# artar");
+    expect(findStats(all, "ruh", "Sceptre")[0].filter.path).toBe("equipment_filters.spirit");
+    // Kolyede ve zırhta item değeri olan Spirit yoktur; özellik olan aranmalı.
+    for (const category of ["Amulet", "Body Armour"]) expect(toFilter(findStats(all, "spirit", category)[0], data, { category, rarity: "Rare" }).ids).toEqual(["explicit.stat_3981240776"]);
+    expect(findStats(all, "zzzz")).toEqual([]);
+    expect(findStats(all, "  ")).toEqual([]);
+  });
+
+  test("silahta ve takıda aynı adlı özelliğin doğru araması seçilir", () => {
+    const speed = findStats(all, "increased attack speed").find((c) => c.english === "#% increased Attack Speed" && c.tag === "explicit")!;
+    const weapon = toFilter(speed, data, { category: "Bow", rarity: "Rare" }), ring = toFilter(speed, data, { category: "Ring", rarity: "Rare" });
+    expect(weapon.ids).not.toEqual(ring.ids);
+  });
+
+  test("eklenen özellik sorguya girer, 'en az' seçilince grup sayılır", () => {
+    const s = search("RareItem");
+    s.filters.forEach((f) => (f.on = false));
+    const add = (query: string, min: number) => s.filters.push({ ...toFilter(findStats(all, query)[0], data, { category: "Bow" }), min });
+    add("maximum life", 50); add("cold resistance", 20); add("strength", 10);
+    const plain = buildQuery(s, "any").query.stats as any[];
+    expect(plain[0].filters).toHaveLength(3);
+    expect(plain[0].filters[0].value).toEqual({ min: 50, max: undefined });
+    s.atLeast = 2;
+    const some = buildQuery(s, "any").query.stats as any[];
+    expect(some[0].filters).toHaveLength(0);
+    expect(some[1]).toMatchObject({ type: "count", value: { min: 2 } });
+    expect(some[1].filters).toHaveLength(3);
+  });
+});
+
+describe("patch notlarının Türkçesi", () => {
+  addPatchLines(patchLines);
+
+  test("sözlükteki ve kurala uyan satırları çevirir", () => {
+    expect(patchTurkish("Shield Wall: Now has a base attack time of 1 second (previously 1.25 seconds).")).toBe("Shield Wall: Temel saldırı süresi artık 1 saniye (önceden 1,25 saniye).");
+    expect(patchTurkish("New Lineage Support: Sin's Lament.")).toBe("Yeni Lineage support: Sin's Lament");
+    expect(patchTurkish("(NEW) New Support: Sand and Death.")).toBe("(YENİ) Yeni support: Sand and Death");
+  });
+
+  test("bilmediği cümleyi yarım çevirmez", () => {
+    expect(patchTurkish("Fixed a bug where the moon was made of cheese.")).toBeUndefined();
+  });
+
+  test("çevirilerde sayı kaybolmaz", () => {
+    const numbers = (s: string) => new Set(s.replace(/(\d)[.,](?=\d)/g, "$1").match(/\d+/g));
+    const lost = Object.entries(patchLines).filter(([en, tr]) => [...numbers(en)].some((n) => !numbers(tr).has(n))).map(([en]) => en);
+    expect(lost).toEqual([]);
+  });
+});
+
+describe("patch notları", () => {
+  const source = `{{version
+| patch = 1.0.1
+| patchdate = December 23, 2026
+}}
+==Patch notes==
+Giriş.<ref name="x" />
+===Skill Changes===
+* The mana costs of various [[Crossbow]] skills have been reduced:
+** {{il|Armour Piercing Rounds}} reduced by approximately 33%.
+* {{il|Multitrap|Multitrap Support}} now grants +2 traps thrown (previously +1), and 20% less damage (previously 30%).
+* {{il|Twister}}: Now deals 65-171% Attack Damage at gem levels 1-20 (previously 80-232%).
+* {{il|Fan the Flames}}: Now has a Cost Multiplier of 120% (previously 100%), and 50% more damage (previously 40%).
+* {{il|Bonestorm}}: Now has 60% more Impale Magnitude (previously 20% chance to not remove Charges on use).
+* The "Firestarter" notable passive skill now grants "Enemies Ignited by you have -15% to Fire Resistance" (previously -5%).
+* New Support: {{il|Toxic Residue}}.
+===Monster Changes===
+* {{il|Twister}} used by monsters now deals 10% damage (previously 20%).
+===Bug Fixes===
+* Fixed a client crash.
+==Hotfixes==
+===Hotfix 1===
+* Reduced the damage of the last boss.
+* The {{il|Twister}} skill now deals 90% damage (previously 80%).
+==References==
+* kaynak`;
+  const patch = parsePatch("Version 1.0.1", source, new Set(["twister"]));
+  const changes = patch.sections.flatMap((s) => s.changes);
+
+  test("tarih, bölümler ve tür ayrımı", () => {
+    expect(patch.version).toBe("1.0.1");
+    expect(patch.date?.toISOString().slice(0, 10)).toBe("2026-12-23");
+    expect(changes.map((c) => c.kind)).toEqual(["buff", "buff", "nerf", "mixed", "mixed", "buff", "new", "other", "fix", "other", "buff"]);
+  });
+
+  test("ad ve eski, yeni değerler", () => {
+    expect(changes[0]).toMatchObject({ subject: "Armour Piercing Rounds", deltas: [{ label: "Mana maliyeti", before: "", after: "−33%" }], context: "The mana costs of various Crossbow skills have been reduced:" });
+    expect(changes[1].deltas).toEqual([{ label: "Tuzak", before: "+1", after: "+2" }, { label: "Hasar", before: "30%", after: "20%" }]);
+    expect(changes[2]).toMatchObject({ subject: "Twister", deltas: [{ label: "Hasar", before: "80-232%", after: "65-171%" }] });
+    expect(changes[5].subject).toBe("Firestarter");
+  });
+});
+
+describe("pasifler", () => {
+  const passives: Passive[] = read("public/data/passives.json");
+  addGemLines(read("public/data/passive-lines-tr.json"));
+  const line = (text: string, y: number, x = 0.5): ScreenLine => ({ text, x, y, left: x - text.length * 0.003, height: 0.015 });
+  /** Kart gibi: başlık, uzun özellikler iki satıra bölünmüş, çevrede başka yazılar */
+  const screen = ([name, stats]: Passive) => {
+    const lines = [line("Passive Skill Points", 0.02), line("Search", 0.95, 0.1), line(name.toUpperCase(), 0.3)];
+    let y = 0.33;
+    for (const stat of stats) {
+      const words = stat.split(" "), half = words.length > 6 ? Math.ceil(words.length / 2) : words.length;
+      for (const part of [words.slice(0, half), words.slice(half)]) if (part.length) lines.push(line(part.join(" "), (y += 0.02)));
+    }
+    return lines;
+  };
+
+  test("bütün özelliklerin Türkçesi var", () => {
+    const missing = passives.flatMap((p) => p[1]).filter((s) => !translateLine(s).translated);
+    expect(missing).toEqual([]);
+  });
+
+  test("ağaçtaki düğümler adından, özelliklerinden ve sayılarından tanınır", () => {
+    const sample = passives.filter((_, i) => i % 40 === 0);
+    for (const p of sample) {
+      const card = passiveFromScreen(screen(p), passives);
+      expect([card?.name, card?.sections[0].map((r) => r.source)]).toEqual([p[0], p[1]]);
+    }
+  });
+
+  test("okuma hatasına dayanır, başka ekranda pasif bulmaz", () => {
+    const oasis = passives.find((p) => p[0] === "Oasis")!;
+    const blurred = screen(oasis).map((l) => ({ ...l, text: l.text.replace("Recovery", "Recouery").replace("Charms", "Chanms") }));
+    expect(passiveFromScreen(blurred, passives)).toMatchObject({ name: "Oasis", chips: [{ text: "Keystone Pasif" }] });
+    const clipped = [line("DEFENCES", 0.3), line("0% increased Armour, Evasion and Enerw", 0.33), line("Shield", 0.35)];
+    expect(passiveFromScreen(clipped, passives)?.sections[0][0].source).toBe("10% increased Armour, Evasion and Energy Shield");
+    expect(passiveFromScreen([line("Oasis", 0.3), line("Bir sohbet yazısı", 0.33)], passives)).toBeUndefined();
+  });
+});

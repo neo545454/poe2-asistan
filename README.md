@@ -1,0 +1,54 @@
+# PoE2 Asistan
+
+Path of Exile 2 için Windows yardımcı programı. Plan: [PoE2-Asistan-Plan.md](PoE2-Asistan-Plan.md)
+
+**İndir:** [son sürüm](https://github.com/neo545454/poe2-asistan/releases/latest). Program imzasız olduğu için Windows ilk açılışta uyarı gösterebilir.
+
+Bu program Grinding Gear Games ile bağlantılı değildir.
+
+## Kullanım
+
+1. Oyunu **Windowed Fullscreen** modunda çalıştır (tam ekranda pencere oyunun üstünde görünmeyebilir).
+2. Programı aç; arka planda çalışır, simgesi saatin yanındadır. Ligini Ctrl+D'ye bastığında ekrandan kendisi okur; okuyamazsa son okuduğu ligi, hiç okumadıysa Conquerors of Wraeclast'ı kullanır.
+3. Oyunda item'ın üstünde **Ctrl+D**: fiyat. **Ctrl+T**: açıklaması (skill panelindeki gem'lerde ve pasif ağacında da). Dil, pencerenin üstündeki **TR / EN / TR+EN** düğmesinden anında değişir. **Esc**, **×** veya oyuna tıklamak: kapat.
+4. Oyunda **F11**: programın arayüzünü açar, tekrar basınca kapatır. Tuşu değiştirmek için üst çubuktaki **Aç / Gizle** düğmesine tıklayıp yeni tuşa bas. Oyun dışındayken masaüstü kısayoluna veya saatin yanındaki simgeye tıkla.
+5. Unique'lerde kopyadan kopyaya değişen değerler baştan işaretli gelir. İlan çıkmazsa birinin işaretini kaldır veya min değerini düşür.
+6. **Build** sekmesine PoB2 kodunu (veya pobb.in, poe.ninja, maxroll.gg, poe2db.tw, pob.codes bağlantısını) yapıştırınca Ctrl+D penceresi item'ın karakterinin DPS'ine, dayanıklılığına ve dirençlerine etkisini de gösterir. Oyunda item değiştirince kodu yenile. Aynı sekmedeki **En çok ne kazandırır?** hangi pasifin, support'un ve item özelliğinin karakterini en çok güçlendireceğini sıralar.
+7. Ctrl+D penceresinde satırın sonundaki **×** özelliği aramadan çıkarır. **+ Özellik ekle** kutusuna yazarak (Türkçe veya İngilizce) istediğin özelliği ekleyebilirsin. "İşaretliler: en az N tanesi olsun" benzer item'ları da bulur.
+8. **Patch Notları** sekmesi son sürümlerde güçlendirilen ve zayıflatılanları tarihiyle ve Türkçe gösterir. Yeni bir yamanın bazı satırları, program güncellenene kadar İngilizce görünebilir. Yeni sürüm gelince sekmede sarı nokta çıkar.
+9. Yeni sürüm çıkınca program açılışta haber verir; **Şimdi güncelle** düğmesi indirip kurar ve programı yeniden başlatır.
+10. Oyundaki pencere büyük veya küçük gelirse Ayarlar'dan boyutunu değiştir.
+11. Arama sonucunda satıcı adına tıklayınca o satıcının aramana uyan ilanları trade sitesinde açılır.
+
+Arayüz yalnızca ilk çalıştırmada kendiliğinden açılır. Pencerenin çarpısı programı tamamen kapatır; kapalıyken Ctrl+D ve Ctrl+T çalışmaz. Program açık kalsın istiyorsan pencereyi oyunda F11 ile gizle veya simge durumuna küçült.
+Oyun yönetici olarak çalışıyorsa programı da yönetici olarak aç.
+
+## Geliştirme
+
+Gerekenler: Node 24, Rust (stable, MSVC), Visual Studio C++ araçları.
+
+| Komut | İş |
+|---|---|
+| `npm install` | Bağımlılıkları kurar |
+| `npx tauri dev` | Geliştirme sürümünü açar |
+| `npm test` | Ayrıştırma, sorgu ve çeviri testleri |
+| `cargo test --lib` (`src-tauri` içinde) | İstek limiti, yerleşim, ayar, ekran okuma ve hesap motoru testleri |
+| `cargo test --release pob2_results -- --ignored --nocapture` | `POB_CODES` klasöründeki PoB2 XML'lerinde kayıtlı değerleri motorun sonuçlarıyla karşılaştırır (kodlar paketteki PoB2 sürümüyle kaydedilmiş olmalı) |
+| `npx tauri build` | Kurulum dosyası: `src-tauri/target/release/bundle/nsis/` |
+
+**Yeni sürüm:** `package.json` içindeki sürümü artır, commit'le, `node tools/release.mjs` çalıştır. İmza anahtarı `~/.tauri/poe2-asistan.key` dosyasıdır ve repoya konmaz.
+
+**Oyuna yama gelince:** [Exiled Exchange 2](https://github.com/Kvan7/Exiled-Exchange-2)'yi indirip
+`node tools/build-data.mjs <klasör>` çalıştır, testleri tekrar et. Bu komut gem ve unique çevirilerini yenilemez; yeni gelen satırlar çevrilene kadar İngilizce görünür.
+
+**PoB2 yeni sürüm çıkarınca:** PoB2'yi `git clone --depth 1 --branch <sürüm>` ile indirip `node tools/pob.mjs <klasör> <sürüm>` çalıştır, `src/i18n.ts` içindeki `buildCredit` sürümünü değiştir, testleri tekrar et. Komut pasif listesini de (`public/data/passives.json`) yeniler; test, Türkçesi olmayan yeni satırları listeler, onlar `passive-lines-tr.json` dosyasına eklenir. Bizim kodumuz yalnızca `engine.lua` içindedir; PoB2 dosyaları değiştirilmez.
+
+**LuaJIT derlenmezse** (`'minilua' is not recognized`): `NoDefaultCurrentDirectoryInExePath` ortam değişkenini kaldır.
+
+## Yapı
+
+- `src/core/`: item ayrıştırma (`parser.ts`), arama sorgusu (`query.ts`), Türkçe (`turkish.ts` kurallar, `terms.ts` sözlük), açıklama kartı (`card.ts`; ekrandan okunan gem `screen.ts`, pasif `passive.ts`), aramaya özellik ekleme (`stat-search.ts`), patch notları (`patch.ts`; Türkçesi `patch-tr.ts` ve `public/data/patch-tr.json`), vurgulama (`highlight.ts`)
+- `public/data/`: item ve istatistik verisi (`items.json`, `stats.json`), gem açıklamaları (`gems-tr.json`), gem istatistik satırları (`gem-lines-tr.json`), unique özellikleri (`unique-lines-tr.json`), gem adları ve kademeleri (`gem-names.json`), pasifler (`passives.json`) ve Türkçeleri (`passive-lines-tr.json`)
+- `src/ui/`: pazar, Türkçe, build, patch notları ve ayar ekranları; item karşılaştırma (`compare.ts`), güçlendirme önerileri (`improve.ts`). PoB2 değerlerinin adları ve biçimi: `src/core/stats.ts`
+- `src-tauri/engine/`: PoB2'nin hesap dosyaları (`pob.zip`) ve köprü (`engine.lua`)
+- `src-tauri/src/`: kısayollar ve pencere (`lib.rs`), oyundan kopyalama ve yerleşim (`game.rs`), ekrandan lig, kart ve kart yeri okuma (`league.rs`), trade istemcisi (`trade.rs`), istek limiti (`limiter.rs`), PoB2 motor süreci (`engine.rs`), kayıtlı karakter (`build.rs`), patch notlarını indirme (`patches.rs`)

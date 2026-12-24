@@ -1,0 +1,108 @@
+import { invoke } from "@tauri-apps/api/core";
+import type { Area } from "./core/card";
+import type { ScreenLine } from "./core/screen";
+
+export interface Settings {
+  language: string;
+  league: string;
+  leagues: string[];
+  price_hotkey: string;
+  translate_hotkey: string;
+  app_hotkey: string;
+  range_percent: number;
+  listing_status: string;
+  /** Oyun üstündeki pencerenin yüzde boyutu */
+  popup_size: number;
+}
+export interface PopupContent { mode: "price" | "translate"; text: string | null; screen: ScreenLine[] | null }
+export type TradeError =
+  | { kind: "rate_limit"; seconds: number }
+  | { kind: "network" | "site"; message: string };
+
+export interface SearchResult { id: string; total: number; result: string[] }
+export interface Listing {
+  listing: {
+    indexed: string;
+    price?: { amount: number; currency: string } | null;
+    account: { name: string; online?: unknown };
+  };
+  item: { name?: string; typeLine?: string; ilvl?: number };
+}
+export interface ExchangeResult {
+  id: string;
+  total: number;
+  result: Record<string, {
+    listing: {
+      indexed: string;
+      account: { name: string };
+      offers: Array<{ exchange: { currency: string; amount: number }; item: { amount: number; stock: number } }>;
+    };
+  }>;
+}
+
+export type Summary = Partial<Record<"FullDPS" | "CombinedDPS" | "MinionDPS" | "TotalEHP" | "Life" | "EnergyShield" | "Mana" | "Armour" | "Evasion" | "Spirit"
+  | "FireResist" | "ColdResist" | "LightningResist" | "ChaosResist", number | null>>;
+export interface Character {
+  class: string;
+  ascendancy: string;
+  level: number;
+  skill: number;
+  skillName?: string;
+  skills: Array<{ index: number; label: string }>;
+  items: Array<{ slot: string; name: string; rarity: string }>;
+  stats: Summary;
+}
+/** Sonsuz değerler JSON'da null olur. */
+export interface Difference { stat: string; label: string; format: string; before: number | null; after: number | null; better: boolean; minion?: true }
+export interface SlotComparison { slot: string; label?: string; replaced?: string; rarity?: string; before: Summary; after: Summary; stats: Difference[] }
+export interface Comparison {
+  /** Şişe ve tılsımda fark, etkinken geçerlidir. */
+  active?: true;
+  unsupported: string[];
+  slots: SlotComparison[];
+}
+export type Goal = "balanced" | "dps" | "ehp";
+export interface PassiveNode { id: number; name: string; lines: string[]; notable?: true }
+type Effect = Pick<SlotComparison, "before" | "after" | "stats">;
+export interface PassiveChange extends Effect {
+  points: number;
+  target: PassiveNode;
+  add: PassiveNode[];
+  freed?: number;
+  remove?: PassiveNode[];
+  /** Sökülenlerden birinin değerini PoB2 ölçemiyor */
+  unmeasured?: true;
+}
+export interface SupportChange extends Effect { gem: string; about?: string; replaced?: string; lineage?: true }
+export interface ItemChange extends Effect { slots: string[]; affix: "Prefix" | "Suffix"; lines: string[] }
+export interface Improvements {
+  passives: { points: PassiveChange[]; swaps: PassiveChange[] };
+  /** kept: katkısı ölçülemediği için değiştirilmeyen support'lar */
+  supports: { supports: SupportChange[]; kept?: string[] };
+  items: { items: ItemChange[] };
+}
+export interface PatchPage { title: string; content: string }
+export interface PatchNotes { pages: PatchPage[]; offline: boolean }
+export interface BuildError { code: string; message?: string }
+
+export const api = {
+  settings: () => invoke<Settings>("get_settings"),
+  save: (settings: Settings) => invoke<void>("save_settings", { settings }),
+  leagues: () => invoke<{ result: Array<{ id: string; realm: string }> }>("get_leagues"),
+  search: (league: string, body: unknown) => invoke<SearchResult>("trade_search", { league, body }),
+  exchange: (league: string, body: unknown) => invoke<ExchangeResult>("trade_exchange", { league, body }),
+  fetch: (ids: string[], query: string) => invoke<{ result: Array<Listing | null> }>("trade_fetch", { ids, query }),
+  build: () => invoke<Character | null>("get_build"),
+  loadBuild: (code: string) => invoke<Character>("load_build", { code }),
+  buildSkill: (skill: number) => invoke<Character>("set_build_skill", { skill }),
+  removeBuild: () => invoke<void>("remove_build"),
+  compare: (item: string) => invoke<Comparison | null>("compare_item", { item }),
+  improve: <P extends keyof Improvements>(part: P, goal: Goal) => invoke<Improvements[P]>("improve_build", { part, goal }),
+  patches: () => invoke<PatchNotes>("patch_notes"),
+  popup: () => invoke<PopupContent | null>("get_popup"),
+  closePopup: () => invoke<void>("close_popup"),
+  fitPopup: (height: number, area?: Area) => invoke<void>("fit_popup", { height, area }),
+  openSite: (url: string) => invoke<void>("open_trade_site", { url }),
+  announceUpdate: () => invoke<void>("announce_update"),
+  update: (install: boolean) => invoke<string | null>("check_update", { install }),
+};

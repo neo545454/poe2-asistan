@@ -1,0 +1,537 @@
+mod build;
+mod engine;
+mod game;
+mod league;
+mod limiter;
+mod patches;
+mod settings;
+mod trade;
+
+use serde::Serialize;
+use serde_json::Value;
+use settings::Settings;
+use std::{
+    path::PathBuf,
+    str::FromStr,
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        Mutex,
+    },
+    time::Duration,
+};
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewWindowBuilder, WindowEvent,
+};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+use tauri_plugin_updater::UpdaterExt;
+use trade::{Trade, TradeError};
+
+const POPUP_WIDTH: f64 = 560.0;
+/// Pencere en fazla oyun yüksekliğinin bu kadarını kaplar.
+const POPUP_HEIGHT: f64 = 0.92;
+
+#[derive(Clone, Serialize)]
+struct PopupContent {
+    mode: &'static str,
+    /// Oyundan metin alınamadıysa boştur.
+    text: Option<String>,
+    /// Oyunun metin vermediği yerlerde (yetenek paneli) ekrandan okunan satırlar.
+    screen: Option<Vec<league::Line>>,
+}
+
+/// Açık pencerenin yeri. İçerik çizilip boyu bildirilene kadar `placed` yanlıştır.
+struct Placement {
+    view: game::GameView,
+    /// Oyunun kartının ekrandaki yeri; bulunamadıysa boş.
+    tip: Option<game::Rect>,
+    placed: bool,
+}
+
+struct App {
+    settings: Mutex<Settings>,
+    settings_path: PathBuf,
+    trade: Trade,
+    build: build::Build,
+    popup: Mutex<Option<PopupContent>>,
+    placement: Mutex<Option<Placement>>,
+    copying: AtomicBool,
+    /// Kaçıncı açılış olduğu; gecikmiş işler yeni pencereye karışmasın.
+    opened: AtomicU64,
+    /// Açılıştaki program dosyasının zamanı; değiştiyse yeni sürüm kurulmuştur.
+    built: Option<std::time::SystemTime>,
+}
+
+#[tauri::command]
+fn get_settings(app: State<App>) -> Settings {
+    app.settings.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn save_settings(handle: AppHandle, app: State<App>, settings: Settings) -> Result<(), String> {
+    let price = Shortcut::from_str(&settings.price_hotkey).map_err(|_| "hotkey_invalid")?;
+    let translate = Shortcut::from_str(&settings.translate_hotkey).map_err(|_| "hotkey_invalid")?;
+    let open = Shortcut::from_str(&settings.app_hotkey).map_err(|_| "hotkey_invalid")?;
+    if price == translate || open == price || open == translate {
+        return Err("hotkey_same".into());
+    }
+    settings.save(&app.settings_path)?;
+    set_popup_size(&handle, &settings);
+    *app.settings.lock().unwrap() = settings.clone();
+    let _ = handle.emit("settings", settings);
+    Ok(())
+}
+
+/// Yazılar, boşluklar ve pencere aynı oranda küçülür.
+fn set_popup_size(handle: &AppHandle, settings: &Settings) {
+    if let Some(window) = handle.get_webview_window("popup") {
+        let _ = window.set_zoom(settings.popup_scale());
+    }
+}
+
+/// En son patch notları; internet yoksa son indirilenler.
+#[tauri::command]
+async fn patch_notes(app: State<'_, App>) -> Result<Value, String> {
+    patches::load(&app.settings_path.with_file_name("patches.json")).await
+}
+
+#[tauri::command]
+async fn get_leagues(app: State<'_, App>) -> Result<Value, TradeError> {
+    app.trade.leagues().await
+}
+
+#[tauri::command]
+async fn trade_search(app: State<'_, App>, league: String, body: Value) -> Result<Value, TradeError> {
+    app.trade.search(&league, &body).await
+}
+
+#[tauri::command]
+async fn trade_exchange(app: State<'_, App>, league: String, body: Value) -> Result<Value, TradeError> {
+    app.trade.exchange(&league, &body).await
+}
+
+#[tauri::command]
+async fn trade_fetch(app: State<'_, App>, ids: Vec<String>, query: String) -> Result<Value, TradeError> {
+    app.trade.fetch(&ids, &query).await
+}
+
+#[tauri::command]
+async fn get_build(app: State<'_, App>) -> Result<Option<Value>, Value> {
+    app.build.info().await
+}
+
+#[tauri::command]
+async fn load_build(app: State<'_, App>, code: String) -> Result<Value, Value> {
+    app.build.load(&code).await
+}
+
+#[tauri::command]
+async fn set_build_skill(app: State<'_, App>, skill: u32) -> Result<Value, Value> {
+    app.build.skill(skill).await
+}
+
+#[tauri::command]
+fn remove_build(app: State<App>) -> Result<(), Value> {
+    app.build.remove()
+}
+
+#[tauri::command]
+async fn compare_item(app: State<'_, App>, item: String) -> Result<Option<Value>, Value> {
+    app.build.compare(item).await
+}
+
+#[tauri::command]
+async fn improve_build(app: State<'_, App>, part: String, goal: String) -> Result<Value, Value> {
+    app.build.improve(&part, &goal).await
+}
+
+#[tauri::command]
+fn get_popup(app: State<App>) -> Option<PopupContent> {
+    app.popup.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn close_popup(handle: AppHandle) {
+    hide_popup(&handle);
+}
+
+/// Pencereyi içeriğin boyuna getirir. İlk çağrıda oyunun kartının yanına koyup gösterir; sonrakiler yalnızca büyütür.
+/// `area`: ekrandan tanınan kartın yazılarının kapladığı alan.
+#[tauri::command]
+fn fit_popup(handle: AppHandle, height: f64, area: Option<[f32; 4]>) {
+    let app = handle.state::<App>();
+    let Some(window) = handle.get_webview_window("popup") else { return };
+    let mut guard = app.placement.lock().unwrap();
+    let Some(placement) = guard.as_mut() else { return };
+    let game::GameView { rect, cursor, scale } = placement.view;
+    let wanted = popup_height(rect.h, height * scale);
+    if placement.placed {
+        let (Ok(size), Ok(at)) = (window.inner_size(), window.outer_position()) else { return };
+        if wanted <= size.height as i32 {
+            return;
+        }
+        let y = at.y.min(rect.y + rect.h - wanted).max(rect.y);
+        let _ = window.set_position(PhysicalPosition::new(at.x, y));
+        let _ = window.set_size(PhysicalSize::new(size.width, wanted as u32));
+        return;
+    }
+    placement.placed = true;
+    let tip = area.map(|area| league::tip_rect(area, rect)).or(placement.tip);
+    drop(guard);
+    let width = (POPUP_WIDTH * scale) as i32;
+    let (x, y) = game::place(rect, cursor, tip, width, wanted);
+    let _ = window.set_size(PhysicalSize::new(width as u32, wanted as u32));
+    let _ = window.set_position(PhysicalPosition::new(x, y));
+    // Oyun önde kalır; böylece başka bir item'a geçip kısayola tekrar basmak yeter.
+    if let Ok(hwnd) = window.hwnd() {
+        game::show_quietly(hwnd.0);
+    }
+}
+
+fn popup_height(game: i32, content: f64) -> i32 {
+    let max = (game as f64 * POPUP_HEIGHT) as i32;
+    (content.ceil() as i32).clamp(200.min(max), max)
+}
+
+/// Yalnızca trade sitesi açılabilir.
+#[tauri::command]
+fn open_trade_site(url: String) -> Result<(), String> {
+    use windows::{
+        core::{w, HSTRING},
+        Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
+    };
+    let parsed = reqwest::Url::parse(&url).map_err(|e| e.to_string())?;
+    if parsed.scheme() != "https" || parsed.host_str() != Some("www.pathofexile.com") {
+        return Err("Adrese izin verilmiyor".into());
+    }
+    unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(parsed.as_str()), None, None, SW_SHOWNORMAL) };
+    Ok(())
+}
+
+/// Güncelleme adresi henüz ayarlanmadıysa "not_configured" döner.
+#[tauri::command]
+async fn check_update(handle: AppHandle, install: bool) -> Result<Option<String>, String> {
+    let has_endpoint = handle.config().plugins.0["updater"]["endpoints"]
+        .as_array()
+        .is_some_and(|list| !list.is_empty());
+    if !has_endpoint {
+        return Err("not_configured".into());
+    }
+    let update = handle.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())?;
+    let Some(update) = update else { return Ok(None) };
+    let version = update.version.clone();
+    if install {
+        update.download_and_install(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
+        handle.restart();
+    }
+    Ok(Some(version))
+}
+
+/// Açılışta güncelleme bulununca pencereyi gösterir. Oyun öndeyse araya girmez; düğme F11 ile açılınca görünür.
+#[tauri::command]
+fn announce_update(handle: AppHandle) {
+    if !game::is_foreground() {
+        show_main(&handle);
+    }
+}
+
+/// Program dosyasının değişme zamanı. Dosya bir an yoksa (derleme, kurulum) boş döner.
+fn exe_time() -> Option<std::time::SystemTime> {
+    std::env::current_exe().ok()?.metadata().ok()?.modified().ok()
+}
+
+fn hide_popup(handle: &AppHandle) {
+    // Geç gelen arama sonucu kapatılmış pencereyi geri açmasın.
+    *handle.state::<App>().placement.lock().unwrap() = None;
+    if let Some(hwnd) = handle.get_webview_window("popup").and_then(|w| w.hwnd().ok()) {
+        game::hide(hwnd.0);
+    }
+}
+
+fn show_main(handle: &AppHandle) {
+    if let Some(window) = handle.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+fn toggle_main(handle: &AppHandle) {
+    match handle.get_webview_window("main") {
+        Some(window) if window.is_visible().unwrap_or(false) && window.is_focused().unwrap_or(false) => {
+            let _ = window.hide();
+        }
+        _ => show_main(handle),
+    }
+}
+
+/// Ekrandaki lig kayıtlı olandan farklıysa ona geçer. Okunamazsa kayıtlı lig kalır.
+fn update_league(handle: &AppHandle, lines: &[league::Line]) {
+    let app = handle.state::<App>();
+    let mut leagues = app.settings.lock().unwrap().leagues.clone();
+    if leagues.is_empty() {
+        leagues.push(settings::DEFAULT_LEAGUE.into());
+    }
+    let Some(found) = league::find(lines, &leagues) else { return };
+    let changed = {
+        let mut settings = app.settings.lock().unwrap();
+        if settings.league == found {
+            return;
+        }
+        settings.league = found;
+        let _ = settings.save(&app.settings_path);
+        settings.clone()
+    };
+    let _ = handle.emit("settings", changed);
+}
+
+fn open_popup(handle: AppHandle, mode: &'static str) {
+    let app = handle.state::<App>();
+    // Tuş tekrarında oyuna ikinci kez kopyalama gönderilmez.
+    if app.copying.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    // Açık pencere yeni kartın üstünde olabilir; ekran alınmadan önce kapanır.
+    if popup_visible(&handle) {
+        hide_popup(&handle);
+        if !game::is_foreground() {
+            game::focus_under_cursor();
+        }
+        game::wait_for_screen();
+    }
+    if let Some(mut view) = game::view() {
+        view.scale *= app.settings.lock().unwrap().popup_scale();
+        // Kopyalama tuşları kartı değiştirmeden önce alınır; okuma, oyundan metin beklenirken sürer.
+        let (send, lines) = std::sync::mpsc::channel();
+        if let Some(shot) = league::capture(view.rect) {
+            let handle = handle.clone();
+            std::thread::spawn(move || {
+                let Ok(lines) = league::read(&shot) else { return };
+                let _ = send.send(lines.clone());
+                if mode == "price" {
+                    update_league(&handle, &lines);
+                }
+            });
+        }
+        let text = if mode == "price" { game::copy_hovered(350, 350) } else { game::copy_hovered(200, 100) };
+        // Metin geldiyse ekran yalnızca kartın yeri için gerekir; okuma gecikirse beklenmez.
+        let limit = if text.is_some() { 400 } else { 3000 };
+        let lines = lines.recv_timeout(Duration::from_millis(limit)).ok();
+        let tip = text.as_ref().zip(lines.as_ref()).and_then(|(text, lines)| league::find_tip(lines, text, view.rect));
+        let screen = if text.is_none() && mode == "translate" { lines } else { None };
+        let content = PopupContent { mode, text, screen };
+        *app.popup.lock().unwrap() = Some(content.clone());
+        if let Some(window) = handle.get_webview_window("popup") {
+            // Farklı ölçekli monitöre geçişte boyut değiştiği için pencere önce oyunun monitörüne alınır.
+            let _ = window.set_position(PhysicalPosition::new(view.rect.x, view.rect.y));
+            let width = (POPUP_WIDTH * view.scale) as u32;
+            let _ = window.set_size(PhysicalSize::new(width, popup_height(view.rect.h, f64::MAX) as u32));
+            let id = app.opened.fetch_add(1, Ordering::SeqCst) + 1;
+            *app.placement.lock().unwrap() = Some(Placement { view, tip, placed: false });
+            let _ = window.emit("popup", content);
+            // Pencereyi arayüz, içeriği çizince fit_popup ile gösterir. Yanıt gelmezse yine de açılır.
+            let handle = handle.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(600));
+                if handle.state::<App>().opened.load(Ordering::SeqCst) == id {
+                    fit_popup_if_waiting(&handle);
+                }
+            });
+        }
+    }
+    app.copying.store(false, Ordering::SeqCst);
+}
+
+fn popup_visible(handle: &AppHandle) -> bool {
+    handle.get_webview_window("popup").is_some_and(|w| w.is_visible().unwrap_or(false))
+}
+
+fn fit_popup_if_waiting(handle: &AppHandle) {
+    let waiting = handle.state::<App>().placement.lock().unwrap().as_ref().is_some_and(|p| !p.placed);
+    if waiting {
+        fit_popup(handle.clone(), f64::MAX, None);
+    }
+}
+
+/// Kısayollar yalnızca oyun veya oyunun üstünde açılan pencere öndeyken kayıtlıdır; diğer programlarda Ctrl+D ve Ctrl+T çalışmaya devam eder.
+fn watch_game(handle: AppHandle) {
+    let mut active: Vec<Shortcut> = Vec::new();
+    loop {
+        handle.state::<App>().build.close_when_idle();
+        let mut wanted = Vec::new();
+        let clicked = game::clicked();
+        let main_focused = handle.get_webview_window("main").is_some_and(|w| w.is_focused().unwrap_or(false));
+        let in_game = game::is_foreground();
+        if in_game || main_focused {
+            let hotkey = handle.state::<App>().settings.lock().unwrap().app_hotkey.clone();
+            wanted.extend(Shortcut::from_str(&hotkey).ok());
+        }
+        let popup_focused = handle.get_webview_window("popup").and_then(|w| w.hwnd().ok()).is_some_and(|h| game::is_front(h.0));
+        if in_game || popup_focused {
+            let app = handle.state::<App>();
+            let settings = app.settings.lock().unwrap();
+            wanted.extend(Shortcut::from_str(&settings.price_hotkey).ok());
+            wanted.extend(Shortcut::from_str(&settings.translate_hotkey).ok());
+        }
+        if in_game && popup_visible(&handle) {
+            if clicked {
+                hide_popup(&handle);
+            } else {
+                wanted.extend(Shortcut::from_str("Escape").ok());
+            }
+        }
+        if wanted != active {
+            let shortcuts = handle.global_shortcut();
+            for old in active.iter().filter(|s| !wanted.contains(s)) {
+                let _ = shortcuts.unregister(*old);
+            }
+            for new in wanted.iter().filter(|s| !active.contains(s)) {
+                if shortcuts.register(*new).is_err() {
+                    let _ = handle.emit("hotkey-busy", new.into_string());
+                }
+            }
+            active = wanted;
+        }
+        std::thread::sleep(Duration::from_millis(120));
+    }
+}
+
+fn on_shortcut(handle: &AppHandle, shortcut: &Shortcut) {
+    let (price, translate, open) = {
+        let app = handle.state::<App>();
+        let s = app.settings.lock().unwrap();
+        (Shortcut::from_str(&s.price_hotkey).ok(), Shortcut::from_str(&s.translate_hotkey).ok(), Shortcut::from_str(&s.app_hotkey).ok())
+    };
+    let mode = if Some(*shortcut) == price {
+        "price"
+    } else if Some(*shortcut) == translate {
+        "translate"
+    } else if Some(*shortcut) == open {
+        return toggle_main(handle);
+    } else {
+        return hide_popup(handle);
+    };
+    let handle = handle.clone();
+    std::thread::spawn(move || open_popup(handle, mode));
+}
+
+pub fn run() {
+    if std::env::args().nth(1).as_deref() == Some(engine::ARGUMENT) {
+        return engine::serve();
+    }
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|handle, _, _| {
+            // Program dosyası yenilendiyse kısayol eski sürümü öne getirmek yerine yenisini açar.
+            if handle.state::<App>().built != exe_time() {
+                handle.request_restart();
+            } else {
+                show_main(handle);
+            }
+        }))
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|handle, shortcut, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        on_shortcut(handle, shortcut);
+                    }
+                })
+                .build(),
+        )
+        .invoke_handler(tauri::generate_handler![
+            get_settings,
+            save_settings,
+            get_leagues,
+            trade_search,
+            trade_exchange,
+            trade_fetch,
+            patch_notes,
+            get_build,
+            load_build,
+            set_build_skill,
+            remove_build,
+            compare_item,
+            improve_build,
+            get_popup,
+            close_popup,
+            fit_popup,
+            open_trade_site,
+            check_update,
+            announce_update
+        ])
+        .setup(|app| {
+            let settings_path = app.path().app_config_dir()?.join("settings.json");
+            let first_run = !settings_path.exists();
+            let settings = Settings::load(&settings_path);
+            let turkish = settings.language != "en";
+            app.manage(App {
+                settings: Mutex::new(settings),
+                settings_path,
+                trade: Trade::new(),
+                build: build::Build::new(app.path().app_config_dir()?.join("character.json")),
+                popup: Mutex::new(None),
+                placement: Mutex::new(None),
+                copying: AtomicBool::new(false),
+                opened: AtomicU64::new(0),
+                built: exe_time(),
+            });
+            // Tauri pencereleri kendisi açarsa arayüz, ayarlar hazır olmadan yüklenip boş kalabiliyor.
+            for config in &app.config().app.windows {
+                WebviewWindowBuilder::from_config(app.handle(), config)?.build()?;
+            }
+
+            set_popup_size(app.handle(), &app.state::<App>().settings.lock().unwrap());
+
+            let open = MenuItem::with_id(app, "open", if turkish { "Aç" } else { "Open" }, true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", if turkish { "Çıkış" } else { "Quit" }, true, None::<&str>)?;
+            TrayIconBuilder::new()
+                .icon(app.default_window_icon().expect("simge").clone())
+                .tooltip("PoE2 Asistan")
+                .menu(&Menu::with_items(app, &[&open, &quit])?)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|handle, event| match event.id.as_ref() {
+                    "open" => show_main(handle),
+                    "quit" => handle.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click { button: MouseButton::Left, .. } = event {
+                        show_main(tray.app_handle());
+                    }
+                })
+                .build(app)?;
+
+            // Program arka planda başlar. İlk kurulumda çalıştığı görülsün diye pencere bir kez açılır.
+            if first_run {
+                show_main(app.handle());
+            }
+            let handle = app.handle().clone();
+            std::thread::spawn(move || watch_game(handle));
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Ana pencerenin çarpısı programı tamamen kapatır; oyundaki pencerenin çarpısı yalnızca onu gizler.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                if window.label() == "popup" {
+                    hide_popup(window.app_handle());
+                } else {
+                    window.app_handle().exit(0);
+                }
+            }
+            // Oyuna tıklanınca fiyat ve Türkçe penceresi kapanır; tarayıcıya geçince açık kalır.
+            if matches!(event, WindowEvent::Focused(false)) && window.label() == "popup" {
+                let handle = window.app_handle().clone();
+                std::thread::spawn(move || {
+                    // Öndeki pencere, odak olayından hemen sonra değişir.
+                    std::thread::sleep(Duration::from_millis(40));
+                    if game::is_foreground() {
+                        hide_popup(&handle);
+                    }
+                });
+            }
+        })
+        .run(tauri::generate_context!())
+        .expect("program başlatılamadı");
+}

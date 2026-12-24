@@ -1,0 +1,246 @@
+//! Oyun penceresi, fare konumu ve item metnini kopyalatma.
+//! Oyunun belleğine veya dosyalarına erişilmez; yalnızca oyunun kendi kopyalama tuşu kullanılır.
+
+use std::{
+    ffi::c_void,
+    thread::sleep,
+    time::{Duration, Instant},
+};
+use windows::Win32::{
+    Foundation::{HWND, POINT, RECT},
+    Graphics::{Dwm::DwmFlush, Gdi::ClientToScreen},
+    System::DataExchange::GetClipboardSequenceNumber,
+    UI::{
+        HiDpi::GetDpiForWindow,
+        Input::KeyboardAndMouse::*,
+        WindowsAndMessaging::{
+            GetAncestor, GetClientRect, GetCursorPos, GetForegroundWindow, GetWindowTextW, SetForegroundWindow, ShowWindow,
+            WindowFromPoint, GA_ROOT, SW_HIDE, SW_SHOWNOACTIVATE,
+        },
+    },
+};
+
+const GAME_TITLE: &str = "Path of Exile 2";
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rect {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+#[derive(Clone, Copy)]
+pub struct GameView {
+    pub rect: Rect,
+    pub cursor: (i32, i32),
+    pub scale: f64,
+}
+
+fn is_game(hwnd: HWND) -> bool {
+    let mut title = [0u16; 64];
+    let len = unsafe { GetWindowTextW(hwnd, &mut title) } as usize;
+    String::from_utf16_lossy(&title[..len]) == GAME_TITLE
+}
+
+fn foreground_game() -> Option<HWND> {
+    let hwnd = unsafe { GetForegroundWindow() };
+    is_game(hwnd).then_some(hwnd)
+}
+
+/// Son çağrıdan beri oyunun üstüne tıklandı mı? Yalnızca farenin sol tuşuna bakılır.
+pub fn clicked() -> bool {
+    let pressed = unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) } != 0;
+    let mut cursor = POINT::default();
+    pressed && unsafe { GetCursorPos(&mut cursor).is_ok() && is_game(GetAncestor(WindowFromPoint(cursor), GA_ROOT)) }
+}
+
+/// Fare oyunun üstündeyse oyunu öne alır. Kullanıcı bizim pencereye tıkladıktan sonra
+/// başka bir item'a geçince oyuna ayrıca tıklaması gerekmesin diye kullanılır.
+pub fn focus_under_cursor() {
+    let mut cursor = POINT::default();
+    unsafe {
+        if GetCursorPos(&mut cursor).is_err() {
+            return;
+        }
+        let hwnd = GetAncestor(WindowFromPoint(cursor), GA_ROOT);
+        if is_game(hwnd) && SetForegroundWindow(hwnd).as_bool() {
+            sleep(Duration::from_millis(80));
+        }
+    }
+}
+
+/// Pencereyi odağı oyundan almadan gösterir. `show_quietly` ile açılan pencere `hide` ile kapatılmalıdır.
+pub fn show_quietly(hwnd: *mut c_void) {
+    let _ = unsafe { ShowWindow(HWND(hwnd), SW_SHOWNOACTIVATE) };
+}
+
+pub fn hide(hwnd: *mut c_void) {
+    let _ = unsafe { ShowWindow(HWND(hwnd), SW_HIDE) };
+}
+
+pub fn is_front(hwnd: *mut c_void) -> bool {
+    unsafe { GetForegroundWindow() }.0 == hwnd
+}
+
+/// Kapatılan pencerenin ekrandan silinmesini bekler; yoksa ekran görüntüsünde kalır.
+pub fn wait_for_screen() {
+    for _ in 0..2 {
+        let _ = unsafe { DwmFlush() };
+    }
+}
+
+pub fn is_foreground() -> bool {
+    foreground_game().is_some()
+}
+
+pub fn view() -> Option<GameView> {
+    let hwnd = foreground_game()?;
+    let (mut client, mut origin, mut cursor) = (RECT::default(), POINT::default(), POINT::default());
+    unsafe {
+        GetClientRect(hwnd, &mut client).ok()?;
+        ClientToScreen(hwnd, &mut origin).ok().ok()?;
+        GetCursorPos(&mut cursor).ok()?;
+    }
+    Some(GameView {
+        rect: Rect { x: origin.x, y: origin.y, w: client.right, h: client.bottom },
+        cursor: (cursor.x, cursor.y),
+        scale: unsafe { GetDpiForWindow(hwnd) }.max(96) as f64 / 96.0,
+    })
+}
+
+/// Pencereyi oyunun kartına (`tip`) bitişik koyar ve kartın üst kenarıyla hizalar.
+/// Kartın yeri bilinmiyorsa farenin etrafında ortalanmış bir kart varsayılır.
+pub fn place(game: Rect, cursor: (i32, i32), tip: Option<Rect>, w: i32, h: i32) -> (i32, i32) {
+    let gap = 8;
+    let right_edge = game.x + game.w;
+    let (from, to, top) = match tip {
+        Some(tip) => (tip.x, tip.x + tip.w, tip.y),
+        None => {
+            let half = ((game.h as f64 * 0.2) as i32).min(game.w / 2);
+            let center = cursor.0.clamp(game.x + half, right_edge - half);
+            (center - half, center + half, cursor.1 - h / 2)
+        }
+    };
+    let (left, right) = (from - gap - w, to + gap);
+    // Fareye yakın olan yan önce gelir.
+    let prefer_left = cursor.0 - from < to - cursor.0 || (cursor.0 - from == to - cursor.0 && cursor.0 >= game.x + game.w / 2);
+    let x = match (left >= game.x, right + w <= right_edge) {
+        (true, true) if prefer_left => left,
+        (true, false) => left,
+        (_, true) => right,
+        // Hiçbir yana sığmıyorsa farenin uzağındaki kenara yaslanır.
+        (false, false) if cursor.0 >= game.x + game.w / 2 => game.x,
+        (false, false) => right_edge - w,
+    };
+    (x, top.clamp(game.y, (game.y + game.h - h).max(game.y)))
+}
+
+fn key(vk: VIRTUAL_KEY, up: bool) -> INPUT {
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: unsafe { MapVirtualKeyW(vk.0 as u32, MAPVK_VK_TO_VSC) } as u16,
+                dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) },
+                ..Default::default()
+            },
+        },
+    }
+}
+
+fn press(keys: &[VIRTUAL_KEY]) {
+    // Kullanıcının zaten basılı tuttuğu tuşlara dokunulmaz.
+    let ours: Vec<_> = keys
+        .iter()
+        .copied()
+        .filter(|vk| unsafe { GetAsyncKeyState(vk.0 as i32) } >= 0)
+        .collect();
+    let down: Vec<_> = ours.iter().map(|&vk| key(vk, false)).collect();
+    let up: Vec<_> = ours.iter().rev().map(|&vk| key(vk, true)).collect();
+    unsafe { SendInput(&down, size_of::<INPUT>() as i32) };
+    sleep(Duration::from_millis(15));
+    unsafe { SendInput(&up, size_of::<INPUT>() as i32) };
+}
+
+fn wait_for_copy(before: u32, limit: Duration) -> Option<String> {
+    let start = Instant::now();
+    while start.elapsed() < limit {
+        sleep(Duration::from_millis(10));
+        if unsafe { GetClipboardSequenceNumber() } != before {
+            // Oyun panoyu henüz bırakmamış olabilir.
+            for _ in 0..5 {
+                if let Ok(text) = arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
+                    if !text.trim().is_empty() {
+                        return Some(text);
+                    }
+                }
+                sleep(Duration::from_millis(10));
+            }
+        }
+    }
+    None
+}
+
+/// Farenin altındaki şeyin metnini oyuna kopyalatır ve eski pano metnini geri koyar.
+/// `first` ve `second`: ayrıntılı ve düz kopyalama tuşlarından sonra beklenecek süre (ms).
+pub fn copy_hovered(first: u64, second: u64) -> Option<String> {
+    let old = arboard::Clipboard::new().and_then(|mut c| c.get_text()).ok();
+    let before = unsafe { GetClipboardSequenceNumber() };
+    press(&[VK_CONTROL, VK_MENU, VK_C]);
+    let mut text = wait_for_copy(before, Duration::from_millis(first));
+    if text.is_none() && is_foreground() {
+        press(&[VK_CONTROL, VK_C]);
+        text = wait_for_copy(before, Duration::from_millis(second));
+    }
+    if let (Some(_), Some(old)) = (&text, old) {
+        let _ = arboard::Clipboard::new().and_then(|mut c| c.set_text(old));
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HD: Rect = Rect { x: 0, y: 0, w: 1920, h: 1080 };
+
+    fn covers_item(cursor: (i32, i32), x: i32, w: i32) -> bool {
+        let half = (HD.h as f64 * 0.2) as i32;
+        let c = cursor.0.clamp(half, HD.w - half);
+        x < c + half && x + w > c - half
+    }
+
+    #[test]
+    fn popup_never_covers_item_on_full_hd() {
+        for cx in (0..1920).step_by(10) {
+            let (x, y) = place(HD, (cx, 600), None, 560, 900);
+            assert!(!covers_item((cx, 600), x, 560), "cursor {cx} -> {x}");
+            assert!(x >= 0 && x + 560 <= 1920 && y >= 0 && y + 900 <= 1080);
+        }
+    }
+
+    #[test]
+    fn popup_opens_left_of_inventory_and_right_of_stash() {
+        assert!(place(HD, (1600, 700), None, 560, 900).0 < 1600);
+        assert!(place(HD, (300, 400), None, 560, 900).0 > 300);
+    }
+
+    #[test]
+    fn popup_stays_on_second_monitor() {
+        let game = Rect { x: -2560, y: 100, w: 2560, h: 1560 };
+        let (x, y) = place(game, (-100, 1500), None, 560, 900);
+        assert!(x >= -2560 && x + 560 <= 0);
+        assert_eq!(y, 100 + 1560 - 900);
+    }
+
+    #[test]
+    fn popup_sits_next_to_the_tooltip() {
+        let tip = Rect { x: 1300, y: 200, w: 400, h: 500 };
+        assert_eq!(place(HD, (1650, 750), Some(tip), 560, 400), (1300 - 8 - 560, 200));
+        let tip = Rect { x: 500, ..tip };
+        assert_eq!(place(HD, (850, 750), Some(tip), 560, 400), (908, 200));
+        assert_eq!(place(HD, (850, 750), Some(tip), 560, 1000), (908, 80));
+    }
+}

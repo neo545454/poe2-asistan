@@ -1,0 +1,48 @@
+[package]
+name = "poe2-asistan"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "poe2_asistan_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-updater = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["native-tls", "gzip", "json"] }
+tokio = { version = "1", features = ["sync", "time"] }
+mlua = { version = "0.12", features = ["luajit", "vendored"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+flate2 = "1"
+base64 = "0.22"
+arboard = { version = "3", default-features = false }
+windows = { version = "0.61", features = [
+  "Foundation_Collections",
+  "Globalization",
+  "Graphics_Imaging",
+  "Media_Ocr",
+  "Security_Cryptography",
+  "Storage_Streams",
+  "Win32_Foundation",
+  "Win32_Graphics_Dwm",
+  "Win32_Graphics_Gdi",
+  "Win32_System_DataExchange",
+  "Win32_UI_HiDpi",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+strip = true
+panic = "abort"

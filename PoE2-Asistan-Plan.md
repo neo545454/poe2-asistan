@@ -1,0 +1,259 @@
+# PoE2 Asistan: Proje Planı
+
+**Tarih:** 22 Aralık 2026 (güncelleme: 24 Aralık 2026)
+**Durum:** 1. aşama yayımlandı (sürüm 0.1.0). 2. aşama yayımlandı (sürüm 0.2.0, 24 Aralık 2026). 3. aşama sürüyor. Ayrıntı: [Nerede kaldık](#nerede-kaldık)
+**Ad:** "PoE2 Asistan" geçici isim.
+
+## Nerede kaldık
+
+**Sırada**
+1. 0.1.0 kurulu bir bilgisayarda "Güncelleme ara" ile 0.2.0'a geçiş denemesi (proje sahibi)
+2. Build sekmesindeki "En çok ne kazandırır?" listesinin denenmesi (proje sahibi)
+3. 3. aşamanın sonraki adımları: seçilen önerileri birlikte uygulayıp PoB2 kodu verme, listedeki item özelliğini tek tıkla pazarda arama, maliyet hesabı
+
+**3. aşama** (sürüyor)
+- [x] "En çok ne kazandırır?": yeni puanın yeri, pasif değişimi, support değişimi ve item özellikleri. Hedef: dengeli, hasar, dayanıklılık. Her öneri motorda baştan hesaplanır; direnci, niteliği, ruhu veya manası yetmeyen pasif ve support değişiklikleri elenir.
+- Proje sahibinin karakterinde denenen pasif önerileri, PoB2'nin kendi düğüm alma ve sökme işlevleriyle uygulanınca aynı DPS'i verdi. Dayanıklılık önerilene eşit veya biraz daha yüksek çıktı (yoldaki nitelik düğümleri hesaba katılmıyor).
+- PoB2'nin katkısını ölçemediği support'lara (ör. ek mermi, süre) dokunulmaz ve bunlar listelenir. Sökülen pasiflerde aynı durum varsa uyarı yazar.
+- Ascendancy düğümleri, silah setine özel pasifler ve mücevherler henüz değerlendirilmiyor.
+
+**Oyunda çalıştığı görülenler**
+- Ctrl+D ile pazar araması: ilanlar, fiyatlar ve satıcı listesi geliyor
+- Skill paneline takılı gem'lerin ekrandan okunması
+- Başka item'a geçince tıklamadan tekrar okuma
+- Unique özelliklerinin Türkçesi
+- Ctrl+D aramasına özellik ekleme (Spirit) ve pencerenin yeni boyutu
+- Pasif ağacında Ctrl+T
+- Item karşılaştırma: sonuçlar PoB2'yle aynı
+- Dil düğmesi (TR, EN, TR+EN)
+- Unique'lerde değişken değerlerin baştan işaretli gelmesi
+
+**Yazıldı, oyunda henüz doğrulanmadı**
+- Pencerenin oyunun kartına bitişik açılması
+- Verilen yeteneğin (Grants Skill) aramaya katılması
+- Patch Notları sekmesi
+- Ligin ekrandan okunması: başka bir ligdeyken doğru lige geçiyor mu
+- Satıcı bağlantısı ve "Sitede aç" (Firefox'taki uyarının bittiği)
+- Kısayolun, program dosyası yenilenince yeni sürümü açması
+- Kurulum dosyasıyla başka bir bilgisayara kurulum
+
+**Çevirilerin durumu**
+- Gem'ler: 876 açıklama ve oyuncu gem'lerindeki 2385 istatistik kalıbının 2383'ü
+- Unique'ler: PoB2 listesindeki 499 unique'in özellikleri. Özel adlar (Avatar of Fire gibi) İngilizce kalır; hikâye metinleri ve parantezli notlar gösterilmez.
+- Pasif node'lar: ağaçtaki bütün özellikler. Oyun pasifte metin kopyalatmadığı için (proje sahibi denedi) ekrandan okunur.
+
+**1. aşamanın bitmesi için kalan**
+1. Yukarıdaki maddelerin oyunda denenmesi (proje sahibi)
+2. Birkaç item'da fiyatların trade sitesiyle aynı çıktığının kontrolü (proje sahibi)
+3. Belirsiz terimlerin onayı (proje sahibi): Impale = Saplama, Pin = Sabitleme, Daze = Afallatma, Infusion = Aşılama, Remnant = Kalıntı, Glory = Şan, Guard = Muhafaza
+4. Otomatik güncellemenin gerçek bir sürüm geçişinde denenmesi
+5. Gem ve unique çevirilerini oyun yamasından sonra yenileyen araçların projeye eklenmesi
+
+**Proje sahibinin 24 Aralık 2026 istekleri**
+- [x] Program her açılışta yeni patch gelmiş mi bakar; "Patch Notları" sekmesi tarihle birlikte güçlendirilen, zayıflatılan ve yeniden düzenlenenleri eski ve yeni değerleriyle gösterir. Bakılmamış yeni sürüm sekmede noktayla işaretlenir. Kaynak PoE2 Wiki API'sidir; resmi forum otomatik okumaya kapalıdır.
+- [x] Ctrl+D aramasında özellik çıkarma (×) ve bütün özellikler içinden Türkçe veya İngilizce arayıp ekleme; "en az N tanesi olsun" seçeneği
+- [x] Ctrl+D penceresinde dil değiştirme (TR, EN, TR+EN düğmesi)
+- [x] Oyundaki pencere %80 boyutta; Ayarlar'dan değişir
+- [x] Ctrl+D penceresinde yalnızca item'ın özellikleri: "Eşleşmedi" kutusu kaldırıldı, aranamayan özellik düz satır olarak durur
+- [x] Ana pencerenin çarpısı programı tamamen kapatır; pencere F11 veya simge durumuna küçültmeyle gizlenir
+- [x] Program açılınca yeni sürüm varsa "Şimdi güncelle" düğmesi çıkar; indirip kurar ve yeniden başlatır. Oyun öndeyse pencere kendiliğinden açılmaz.
+- [x] Patch notlarının tam Türkçesi: 0.5.5 – 1.0.1 arası elle çevrildi (`public/data/patch-tr.json`). Yeni yamalarda yalnızca kalıba uyan satırlar kendiliğinden çevrilir (`src/core/patch-tr.ts`); kalanlar sözlüğe eklenene kadar İngilizce görünür.
+- [x] Üst çubukta "Aç / Gizle" tuşu (F11); tıklanıp başka tuş atanabilir
+
+**Repo:** https://github.com/neo545454/poe2-asistan (24 Aralık 2026'dan beri gizli). Güncellemeler Releases sayfasından gelir; depo gizliyken indirme bağlantısı ve otomatik güncelleme çalışmaz. İmza anahtarı yalnızca proje sahibinin bilgisayarındadır (`~/.tauri/poe2-asistan.key`); kaybolursa kurulu programlar yeni sürüm alamaz.
+
+**2. aşama** (tamamlandı, 24 Aralık 2026)
+- PoB2 0.28.0 motoru (oyunun 1.0.1 sürümü) programın içinde. Build sekmesine PoB2 kodu veya bağlantısı yapıştırılıyor, hesaplanacak yetenek seçiliyor. Ctrl+D penceresi item takılınca DPS, dayanıklılık (EHP), can ve dirençlerin nasıl değişeceğini gösteriyor.
+- Doğruluk, 0.27.0 ile: PoB2'nin hata kayıtlarındaki 10 gerçek build'de, PoB2'nin kaydettiği 1141 değerin 1134'ü aynı. Kalan 7'si tek build'de ve PoB2 0.27.0'ın bilinen hatasından: Pure Brutality'nin %30 hasarı eksik (PoB2 #3014). 0.28.0'da düzeldi. 0.28.0 ile proje sahibinin karakterinde karşılaştırılan 118 değerin tamamı aynı; bir yayın takılma farkı da PoB2'yle birebir tuttu.
+- Motor ayrı süreçte çalışır (yaklaşık 250 MB). İlk hesap birkaç saniye, sonrakiler 0,2 saniyenin altında. 10 dakika kullanılmayınca kapanır.
+- Proje sahibi 24 Aralık 2026'da oyunda denedi, karşılaştırma çalışıyor.
+- Bilinen fark: PoB2, yapıştırılan item'ın kalitesini %20'ye tamamlar; program item'ı gerçek kalitesiyle hesaplar.
+
+## 1. Amaç
+
+Path of Exile 2 oynarken kullanılan, Windows için küçük ve hızlı bir yardımcı program:
+
+1. Item'ın pazar fiyatını oyundan çıkmadan gösterir.
+2. Item, gem ve pasif değişikliklerinin DPS ve dayanıklılığa etkisini hesaplar.
+3. İstenen sınıf, hedef ve bütçeye göre build geliştirir veya sıfırdan üretir.
+4. Oyunda üstüne gelinen item, gem, skill ve pasiflerin Türkçesini gösterir.
+
+Kullanıcılar: proje sahibi ve yakın arkadaşları. Diller: Türkçe ve İngilizce.
+
+## 2. Verilen kararlar
+
+| Konu | Karar |
+|---|---|
+| Oyun API key'i | Kullanılmayacak, GGG yeni başvuru almıyor |
+| Hesap motoru | PoB2 motoru programa gömülecek, gerekirse değiştirilebilecek |
+| Fiyatlar | "Ara"ya basınca programın içinde listelenecek |
+| Ctrl+D | Bir kere basınca açılacak, basılı tutmak gerekmeyecek |
+| Ctrl+T | Farenin üstünde durduğu şeyin açıklamasını seçili dilde gösterecek, kısayol değiştirilebilecek |
+| Dil | TR, EN veya ikisi. Tek dil seçiliyken Ctrl+D ve Ctrl+T yalnızca o dili gösterir; ikisi seçiliyken Türkçenin altında İngilizcesi durur, arayüz Türkçe kalır |
+| Unique araması | Kopyadan kopyaya değişen değerler baştan işaretli gelir |
+| Corrupted | Her item'da "Fark etmez" ile açılır |
+| Odak | Pencere açılınca oyun önde kalır; başka item'a geçip kısayola tekrar basmak yeter |
+| Kapatma | Oyundaki pencere: Esc, çarpı veya oyuna tıklamak. Ana pencerenin çarpısı programı tamamen kapatır |
+| Çalışma | Açıkken arka planda; arayüz F11 ile açılıp kapanır, kısayol değiştirilebilir |
+| Lig | Ayarlardan seçilmez, Ctrl+D'ye basınca ekrandan okunur; okunamazsa son okunan lig, hiç okunmadıysa Conquerors of Wraeclast |
+| Pencere yeri | Oyunun açtığı kartın hemen bitişiğinde, kartı kapatmayacak (kartın yeri ekrandan bulunur); içeriği kadar uzayacak, en fazla oyun yüksekliğinin %92'si. Yazılar ve pencere %80 boyutta, Ayarlar'dan değişir |
+| Değer aralığı | Varsayılan min, item'daki değerin %10 altı; min ve max değiştirilebilir |
+| Build isteği | Butonlarla seçilecek, ücretli yapay zeka gerekmeyecek |
+| Yapay zeka API key'i | İsteğe bağlı; cümleyle istek yazmak isteyen kendi key'ini girer |
+| Bütçe | Başlangıç / orta / sınırsız |
+| Kapsam | Endgame ve levelling |
+| Dağıtım | Kurulum dosyası ve otomatik güncelleme |
+
+## 3. Arayüz
+
+Dört sekme: **Pazar**, **Build**, **Patch Notları**, **Ayarlar**. Sade olacak, gelişmiş seçenekler kapalı gelecek.
+
+**Ayarlar:** dil, kısayollar (Ctrl+D, Ctrl+T, F11), oyundaki pencerenin boyutu, varsayılan değer aralığı, ilan türü, güncelleme. İsteğe bağlı API key 3. aşamadan sonra.
+
+**Türkçe modu:**
+- Skill ve item adları İngilizce kalır, çünkü rehberler ve trade İngilizce.
+- Çevrilen satırın İngilizcesi yalnızca TR+EN seçiliyken gösterilir.
+- Özellik metinleri kalıp olarak çevrilir ("X% increased Attack Speed" bir kez çevrilir).
+- Çevirisi olmayan satır İngilizce kalır.
+
+## 4. Pazar (Ctrl+D)
+
+**Akış**
+1. Oyunda item'ın üstündeyken Ctrl+D'ye bir kere basılır.
+2. Pencere item'ın yanında açılır, özellikler listelenir.
+3. Kullanıcı özellikleri seçer, çıkarır (×) veya listeden yenisini ekler, min/max değerlerini değiştirir. İşaretlilerin hepsi ya da en az N tanesi aranabilir.
+   Karakter yüklüyse item'ın DPS ve dayanıklılığa etkisi de yazar.
+4. "Ara"ya basınca istek gider, ilanlar ve fiyatlar listelenir.
+5. "Sitede aç" aynı aramayı tarayıcıda açar. Satıcı adına basınca o satıcının aramaya uyan ilanları açılır. Arama adresin içinde gider, istek limitinden düşmez.
+
+**Exiled Exchange 2'ye (EE2) göre hedefler**
+- **Hız:** Electron yerine Windows'un WebView2'sini kullanan küçük bir `.exe`.
+- **İstek limiti:** Sitenin bildirdiği gerçek limite uyulur. Limit dolunca kalan süre gösterilir.
+- **İlk sonuçlar:** İlk 10 ilan gelir gelmez gösterilir.
+- **Tekrar arama:** Aynı arama kısa süre hafızada tutulur.
+- **Aranamayan özellik:** Sessizce atlanmaz, listede kutucuksuz düz satır olarak durur.
+- **Sonuç çıkmazsa:** Aramayı tek tıkla gevşeten düğmeler gelir.
+
+Fiyatların gelme süresi trade sitesine de bağlıdır. Sitenin limiti aşılamaz.
+
+## 5. Açıklama gösterme (Ctrl+T)
+
+Oyunda bir şeyin üstüne gelip Ctrl+T'ye basınca açıklaması seçili dilde yanında açılır. Oyuna yama yapılmaz.
+
+| Ne | Olur mu? | Yöntem | Aşama |
+|---|---|---|---|
+| Item'lar | Evet | Oyunun Ctrl+C ile verdiği metin | 1 |
+| Envanterdeki gem'ler | Evet | Aynı yöntem | 1 |
+| Skill panelindeki gem'ler | Evet | Metin kopyalanamazsa kart ekrandan bir kez okunur, bilinen gem'lerle eşleştirilir | 1 |
+| Pasif ağacı | Evet | Oyun metin kopyalatmaz; kart ekrandan bir kez okunur, bilinen pasiflerle eşleştirilir | 2 |
+| Görev, NPC diyaloğu, buff ikonları | Kısmen | Ekrandan okuma, hata payı daha yüksek | İsteğe bağlı, sonra |
+
+- Item, gem, skill ve pasif çevirileri programla birlikte gelir, internetsiz çalışır.
+- Görev ve diyaloglar için hazır çeviri olmaz; internet çevirisi gerekir veya İngilizce kalır.
+- Ekrandan okuma yalnızca tuşa basınca bir kez çalışır, ekran sürekli izlenmez.
+- GGG ekran okumayı sınırlıyor. Kurala göre ekran, her tuş basışında en fazla bir kez okunabilir; lig okuma ve Ctrl+T buna uyar.
+
+## 6. Hesap motoru
+
+- PoB2 (Path of Building Community, PoE2) MIT lisanslıdır. Kopyalanabilir, değiştirilebilir ve dağıtılabilir. Lisans metni programda yer almalıdır.
+- Kendi değişikliklerimiz ayrı bir katmanda tutulur. Böylece PoB2 güncellemeleri alınırken düzeltmelerimiz kaybolmaz.
+- Karakter, PoB2 koduyla yüklenir. Program karakteri oyundan kendisi okumaz.
+- Item karşılaştırma: DPS, can, resist ve dayanıklılık farkı.
+
+Programdaki PoB2 sürümü 0.28.0, pasif ağacı 1.0. Yaklaşık 590 aktif skill, 660 support ve 5.440 pasif node bulunuyor. Doğruluk testi: [Nerede kaldık](#nerede-kaldık).
+
+## 7. Build üretici
+
+**Seçimler:** sınıf, hedef (hızlı push / boss / dengeli), bütçe, endgame veya levelling.
+
+**Build türleri**
+
+| Etiket | Nasıl çıkar |
+|---|---|
+| **Geliştirilmiş** | İnternetteki build alınır; pasif, support ve item'larda daha iyisi varsa değiştirilir |
+| **Özgün** | Program sıfırdan üretir; "denenmemiş, yalnızca hesaplandı" diye belirtilir |
+
+**Çalışma şekli**
+1. Uygun kaynaklardan güncel build'leri toplar.
+2. Skill, support, pasif ve item değişikliklerini dener, her denemeyi motorda hesaplar.
+3. En iyi 3 build'i karşılaştırmalı gösterir.
+4. Arka planda çalışır, istendiğinde durdurulur.
+
+**Kurallar**
+- İnternetteki build olduğu gibi getirilmez. Her değişikliğin nedeni ve etkisi yazılır.
+- Daha iyisi bulunamazsa bu açıkça söylenir.
+- Boss ayarları tüm build'lerde aynıdır.
+- Mana'sı yetmeyen, resist'i eksik veya gerçekçi olmayan koşullara dayanan build elenir.
+
+**Çıktı**
+- Pasif ağacı ve alınma sırası
+- Skill ve support'lar
+- PoB2 kodu
+- Öncelik sırasına göre item'lar
+- Her item'da özellikler: **şart / iyi olur / fark etmez**, gereken tier ile
+
+Örnek biçim (değerler temsilidir):
+
+| Sıra | Item | Şart | İyi olur | Fark etmez |
+|---|---|---|---|---|
+| 1 | Silah | Fiziksel hasar T2+ | Crit | Accuracy |
+| 2 | Kolluk | Saldırı hızı T2+ | Can, resist | Mana |
+
+Öncelik, o özellik çıkarıldığında kaybedilen DPS ve dayanıklılıkla belirlenir. Listedeki item tek tıkla pazarda aranabilir.
+
+**Levelling:** Seviye aralıklarına göre gem, support ve pasif sırası; hangi seviyede hangi item'ın yenileneceği.
+
+## 8. Maliyet hesabı
+
+- "Maliyeti hesapla"ya basınca başlar, item'ları önem sırasıyla arar.
+- Sahte ucuz ilanlar yüzünden en ucuz ilan değil, ilk ilanların ortancası alınır.
+- Item başına fiyat ve toplam gösterilir.
+- Bütçe aşılırsa en az kayıpla neyin ucuzlatılacağı önerilir.
+- İlanı olmayan item için fiyat uydurulmaz, "bulunamadı" yazılır.
+- İstek limiti yüzünden birkaç dakika sürebilir.
+
+## 9. Kurulum ve güncelleme
+
+- Tek kurulum dosyası, otomatik güncelleme.
+- Program imzasız olacağı için Windows ilk açılışta uyarı gösterebilir.
+- Oyuna büyük yama geldiğinde motor ve veriler güncellenir.
+
+## 10. Güvenlik sınırları
+
+- Oyun dosyalarına ve belleğine dokunulmaz.
+- Otomatik oynama, mesaj atma ve satın alma yok.
+- Ctrl+D ve Ctrl+T yalnızca üstünde durulan şeyin metnini kopyalatır; pano yalnızca o anda okunur.
+- Ekran yalnızca tuşa basınca, en fazla bir kez okunur: Ctrl+D'de lig ve kartın yeri için, Ctrl+T'de kartı tanımak ve yerini bulmak için. Görüntü kaydedilmez ve gönderilmez.
+- Pazar isteği yalnızca kullanıcı "Ara", "10 ilan daha" veya "Maliyeti hesapla"ya basınca gider. Program açılırken yalnızca lig listesi ve patch notları (PoE2 Wiki) istenir. PoB2 bağlantısı yapıştırılırsa kod o siteden indirilir.
+- `POESESSID` istenmez.
+
+**Kalan risk:** Trade sitesinin arama API'si GGG'nin resmi dokümanında yok ve GGG dokümanda olmayan adreslerin kullanımını yasaklıyor. Birçok yaygın araç yine de kullanıyor. Risk düşük tutulur ama sıfır değildir. Programı kullanacak arkadaşların da bunu bilmesi gerekir.
+
+## 11. Bilinen sınırlar
+
+- Tüm kombinasyonlar denenemez. Sonuç "kesin en iyi" değil, "bulunan en iyi"dir.
+- Push hızı tam hesaplanamaz; hareket hızı, alan ve saldırı süresinden puanlanır.
+- PoB2'nin yanlış hesapladığı skill bizde de yanlış çıkar, düzeltmemiz gerekir.
+- Özgün build'ler oyunda denenmeden güvenilir sayılmaz.
+- Her site otomatik okumaya izin vermez. İzin vermeyenlerde link veya PoB kodu elle yapıştırılır. Uygun kaynaklar 3. aşamada belirlenecek.
+
+## 12. Yapım aşamaları
+
+| Aşama | İçerik | Bitti sayılması için |
+|---|---|---|
+| 1 | Pazar, item ve gem'lerde Ctrl+T, kurulum, güncelleme, TR/EN | Ctrl+D ve Ctrl+T oyunda çalışıyor, fiyatlar trade sitesiyle aynı |
+| 2 | PoB2 motoru, item karşılaştırma, pasiflerde Ctrl+T | Sonuçlar PoB2 programıyla aynı, pasiflerin Türkçesi açılıyor |
+| 3 | Endgame build geliştirme, item öncelikleri, maliyet | Geliştirilen build PoB2'de açılıyor, kazanç doğrulanıyor |
+| 4 | Levelling | Seviye aralıklarına göre tam plan çıkıyor |
+| 5 | Özgün build üretimi | Üretilen build eleme kurallarından geçiyor, oyunda deneniyor |
+
+Her aşama sonunda çalışan bir sürüm teslim edilir. Sonraki aşamaya onayla geçilir.
+
+**İş bölümü:** Kodu Claude yazar. Program oyunla birlikte Claude tarafında denenemez; Windows'ta oyun içi testi proje sahibi yapar ve hataları bildirir.
+
+## 13. Kaynak projeler
+
+- Path of Building Community (PoE2), MIT: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2
+- Exiled Exchange 2, MIT (referans): https://github.com/Kvan7/Exiled-Exchange-2
+- PoE2 Wiki, CC BY-NC-SA (patch notları): https://www.poe2wiki.net
+- GGG geliştirici dokümanı: https://www.pathofexile.com/developer/docs

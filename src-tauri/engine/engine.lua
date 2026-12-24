@@ -1,0 +1,486 @@
+-- PoB2'yi penceresiz çalıştırır. Rust tarafı dosya okuma, zlib ve base64 işlevlerini verir;
+-- sonunda dönen işlev her istek için bir kez çağrılır (JSON metni alır, JSON metni verir).
+local read_file, inflate, deflate, encode, decode = ...
+
+-- Dosyalar programın içindeki paketten okunur; diske, komuta ve başka programlara erişim yoktur.
+local function clean(name) return (name:gsub("\\", "/"):gsub("^%./", ""):gsub("/+", "/"):gsub("^/", "")) end
+function loadfile(name)
+	local text = read_file(clean(name))
+	if not text then return nil, "cannot open " .. name end
+	-- PoB dosyalarının ilk satırı "#@" olabilir.
+	if text:sub(1, 3) == "\239\187\191" then text = text:sub(4) end
+	if text:sub(1, 1) == "#" then text = "--" .. text end
+	return loadstring(text, "@" .. name)
+end
+function dofile(name) return assert(loadfile(name))() end
+local function nothing(name) return nil, tostring(name) .. ": No such file or directory" end
+io = {
+	open = function(name, mode)
+		if (mode or "r"):find("[wa+]") then return nothing(name) end
+		-- PoB açılışta güncelleme betiğini okur; betik çalıştırılmadığı için boş verilir.
+		local text = name == "UpdateCheck.lua" and "" or read_file(clean(name))
+		if not text then return nothing(name) end
+		local file = {}
+		function file:read(what)
+			if what ~= "*a" and what ~= "a" then error("desteklenmeyen okuma: " .. tostring(what)) end
+			return text
+		end
+		function file:close() return true end
+		return file
+	end,
+	lines = function(name) error(name .. " okunamaz") end,
+	read = function() end, write = function() end,
+	stdout = { write = function() end, flush = function() end }, stderr = { write = function() end, flush = function() end },
+}
+os = { time = os.time, clock = os.clock, date = os.date, difftime = os.difftime, getenv = function() end, remove = nothing, rename = nothing }
+package.loadlib = nil
+package.loaders = { package.loaders[1], function(name)
+	local path = name:gsub("%.", "/")
+	for _, try in ipairs({ path .. ".lua", "lua/" .. path .. ".lua", "lua/" .. path .. "/init.lua" }) do
+		local chunk, err = loadfile(try)
+		if chunk then return chunk end
+		if not err:find("^cannot open") then error(err) end
+	end
+	return "\n\tno file '" .. name .. "'"
+end }
+package.preload.base64 = function() return { encode = encode, decode = decode } end
+package.preload["lua-utf8"] = function()
+	return { reverse = string.reverse, gsub = string.gsub, find = string.find, sub = string.sub, match = string.match,
+		next = function(_, i, n) return (i or 1) + (n or 1) end }
+end
+print = function() end
+arg = {}
+
+dofile("HeadlessWrapper.lua")
+if not build then error("PoB2 açılamadı: " .. tostring(__mainObject__ and __mainObject__.promptMsg)) end
+Inflate, Deflate = inflate, deflate
+local json = require("dkjson")
+local main = __mainObject__.main
+
+local function plain(text) return text and StripEscapes(text) end
+local function fail(code) error({ code = code }, 0) end
+local function need_build() if not build.calcsTab or not build.calcsTab.mainOutput or not build.loaded_code then fail("no_build") end end
+
+
+-- PoB'daki CompareStatList ile aynı kurallar; metin yerine sayıları döndürür.
+local function differences(list, stats, actor, before, after, minion)
+	for _, stat in ipairs(stats) do
+		if stat.stat and not stat.childStat and stat.stat ~= "SkillDPS" and (not stat.flag or actor.mainSkill.activeEffect.statSet.skillFlags[stat.flag]) then
+			local new, old = after[stat.stat] or 0, before[stat.stat] or 0
+			local diff = new - old
+			if stat.stat == "FullDPS" and not after[stat.stat] then diff = 0 end
+			if (diff > 0.001 or diff < -0.001) and (not stat.condFunc or stat.condFunc(new, after) or stat.condFunc(old, before)) then
+				local scale, base = (stat.pc or stat.mod) and 100 or 1, stat.mod and 100 or 0
+				list[#list + 1] = { stat = stat.stat, label = stat.label, format = stat.fmt, before = old * scale - base, after = new * scale - base,
+					better = (diff > 0) == not stat.lowerIsBetter, minion = minion }
+			end
+		end
+	end
+end
+
+local SUMMARY = { "FullDPS", "CombinedDPS", "TotalEHP", "Life", "EnergyShield", "Mana", "FireResist", "ColdResist", "LightningResist", "ChaosResist", "Armour", "Evasion", "Spirit" }
+local function summary(output)
+	local result = {}
+	for _, stat in ipairs(SUMMARY) do result[stat] = output[stat] end
+	if output.Minion then result.MinionDPS = output.Minion.CombinedDPS end
+	return result
+end
+
+local function compared(before, after)
+	local env, stats = build.calcsTab.mainEnv, {}
+	if env.player.mainSkill.minion and before.Minion and after.Minion then
+		differences(stats, build.minionDisplayStats, env.minion, before.Minion, after.Minion, true)
+	end
+	differences(stats, build.displayStats, env.player, before, after)
+	return { stats = stats, before = summary(before), after = summary(after) }
+end
+
+local function skill_name()
+	local skill = build.calcsTab.mainEnv.player.mainSkill
+	return skill and skill.activeEffect and skill.activeEffect.grantedEffect.name
+end
+
+local function character()
+	local skills = {}
+	for index, group in ipairs(build.skillsTab.socketGroupList) do
+		local label = plain(group.displayLabel)
+		if group.enabled ~= false and label and label ~= "<No active skills>" then skills[#skills + 1] = { index = index, label = label } end
+	end
+	local items = {}
+	for _, slot in ipairs(build.itemsTab.orderedSlots) do
+		local item = build.itemsTab.items[slot.selItemId]
+		if item and not slot.inactive then items[#items + 1] = { slot = slot.slotName, name = plain(item.name), rarity = item.rarity } end
+	end
+	return { class = build.spec.curClassName, ascendancy = build.spec.curAscendClassName, level = build.characterLevel,
+		skill = build.mainSocketGroup, skillName = skill_name(), skills = skills, items = items, stats = summary(build.calcsTab.mainOutput) }
+end
+
+local commands = {}
+
+function commands.load(request)
+	local xml = request.code
+	if not xml:find("^%s*<") then
+		local bytes = decode((xml:gsub("-", "+"):gsub("_", "/")))
+		xml = bytes and inflate(bytes)
+	end
+	if not xml or not xml:find("<PathOfBuilding2", 1, true) then fail(xml and xml:find("<PathOfBuilding", 1, true) and "poe1_code" or "bad_code") end
+	-- Eski ligin ağacı pakette yok. Etkin ağaç eskiyse hesap yanlış olur; kullanılmayan eski ağaçlar sorun değildir.
+	local active, index = tonumber(xml:match("<Tree[^>]-activeSpec=\"(%d+)\"")) or 1, 0
+	xml = xml:gsub("(<Spec%s[^>]-treeVersion=\")([^\"]+)", function(head, version)
+		index = index + 1
+		if version ~= latestTreeVersion then
+			if index == active then fail("old_tree") end
+			version = latestTreeVersion
+		end
+		return head .. version
+	end)
+	build.loaded_code = nil
+	loadBuildFromXML(xml, "Asistan")
+	if not build.calcsTab or not build.calcsTab.mainOutput or not build.calcsTab.mainOutput.Life then fail("bad_code") end
+	build.loaded_code = true
+	if request.skill and build.skillsTab.socketGroupList[request.skill] and request.skill ~= build.mainSocketGroup then
+		build.mainSocketGroup = request.skill
+		build.buildFlag = true
+		runCallback("OnFrame")
+	end
+	return character()
+end
+
+-- PoB'daki AddItemTooltip'in karşılaştırma bölümüyle aynı yuva seçimi.
+function commands.compare(request)
+	need_build()
+	local tab = build.itemsTab
+	local ok, item = pcall(function() return new("Item"):Item(request.item) end)
+	if not ok or not item.base then fail("bad_item") end
+	local calc, base = build.calcsTab:GetMiscCalculator()
+	local result = { unsupported = {}, slots = {} }
+	for _, lines in ipairs({ item.implicitModLines or {}, item.explicitModLines or {} }) do
+		for _, line in ipairs(lines) do
+			if line.extra or not line.modList then result.unsupported[#result.unsupported + 1] = plain(line.line) end
+		end
+	end
+	if item.base.flask or item.base.charm then
+		result.active = true
+		local slot = compared(base, calc(item.base.flask and { toggleFlask = item } or { toggleCharm = item }))
+		slot.slot = item.base.flask and "Flask" or "Charm"
+		result.slots[1] = slot
+		return result
+	end
+	tab:UpdateSockets()
+	local env = build.calcsTab.mainEnv
+	local weapon_set = env and env.weaponSet or tab.activeItemSet.weaponSet
+	for name, slot in pairs(tab.slots) do
+		if tab:IsItemValidForSlot(item, name) and not slot.inactive and (not slot.weaponSet or slot.weaponSet == weapon_set) and (slot.weaponSet or slot.shown()) then
+			local old = tab.items[slot.selItemId]
+			local entry = compared(base, calc({ repSlotName = slot.slotName, repItem = item }))
+			entry.slot, entry.label = slot.slotName, plain(slot.label)
+			if old then entry.replaced, entry.rarity = plain(old.name), old.rarity end
+			result.slots[#result.slots + 1] = entry
+		end
+	end
+	-- En iyi yuva önce: hasar, sonra dayanıklılık.
+	local function key(entry) return { entry.after.FullDPS or 0, (entry.after.CombinedDPS or 0) + (entry.after.MinionDPS or 0), entry.after.TotalEHP or 0 } end
+	table.sort(result.slots, function(a, b)
+		local x, y = key(a), key(b)
+		for i = 1, 3 do if x[i] ~= y[i] then return x[i] > y[i] end end
+		return a.slot < b.slot
+	end)
+	return result
+end
+
+-- "En çok ne kazandırır?" Her öneri motorda baştan hesaplanır; toplama veya tahmin yapılmaz.
+local GOALS = { balanced = { 1, 1 }, dps = { 1, 0.25 }, ehp = { 0.25, 1 } }
+local MAX_PATH, MAX_SHOWN, MAX_SUPPORTS = 6, 8, 5
+
+local function damage(output)
+	if output.FullDPS and output.FullDPS > 0 then return output.FullDPS end
+	return (output.CombinedDPS or 0) + (output.Minion and output.Minion.CombinedDPS or 0)
+end
+local function ratio(new, old)
+	if not old or old <= 0 or old == math.huge or not new or new == math.huge then return 1 end
+	return math.max(new / old, 0.01)
+end
+local function scorer(goal, base)
+	local weight = GOALS[goal] or GOALS.balanced
+	return function(output)
+		return weight[1] * math.log(ratio(damage(output), damage(base))) + weight[2] * math.log(ratio(output.TotalEHP, base.TotalEHP))
+	end
+end
+
+-- Oynanamaz hâle getiren değişiklik önerilmez: eksilen direnç, yetmeyen nitelik, ruh veya mana.
+local function playable(output, base)
+	for _, element in ipairs({ "Fire", "Cold", "Lightning" }) do
+		local new, old = output[element .. "Resist"] or 0, base[element .. "Resist"] or 0
+		if new < old and new < 75 then return false end
+	end
+	for _, attribute in ipairs({ "Str", "Dex", "Int" }) do
+		local function missing(o) return math.max((o["Req" .. attribute] or 0) - (o[attribute] or 0), 0) end
+		if missing(output) > missing(base) then return false end
+	end
+	for _, pool in ipairs({ "SpiritUnreserved", "LifeUnreserved", "ManaUnreserved" }) do
+		if (output[pool] or 0) < 0 and (output[pool] or 0) < (base[pool] or 0) then return false end
+	end
+	for _, warning in ipairs({ "ManaCostWarningList", "LifeCostWarningList" }) do
+		if output[warning] and #output[warning] > (base[warning] and #base[warning] or 0) then return false end
+	end
+	return true
+end
+
+local function best(list, limit)
+	table.sort(list, function(a, b) if a.rank ~= b.rank then return a.rank > b.rank end return a.key < b.key end)
+	local result = {}
+	for i = 1, math.min(limit or MAX_SHOWN, #list) do
+		local entry = list[i]
+		local shown = compared(entry.base, entry.output)
+		for key, value in pairs(entry.show) do shown[key] = value end
+		result[i] = shown
+	end
+	-- dkjson boş tabloyu nesne sanmasın.
+	return setmetatable(result, { __jsontype = "array" })
+end
+
+local function node_info(node)
+	local lines = {}
+	for _, line in ipairs(node.sd or {}) do lines[#lines + 1] = plain(line) end
+	return { id = node.id, name = plain(node.dn), lines = setmetatable(lines, { __jsontype = "array" }), notable = node.type == "Notable" or node.type == "Keystone" or nil }
+end
+-- Yoldaki düğümler: önce hedef, sonra değeri olanlar. Nitelik düğümleri yalnızca puan sayısında görünür.
+local function node_list(nodes)
+	local list = {}
+	for _, node in ipairs(nodes) do if not node.isAttribute then list[#list + 1] = node end end
+	table.sort(list, function(a, b)
+		local x, y = a.type ~= "Normal", b.type ~= "Normal"
+		if x ~= y then return x end
+		return a.id < b.id
+	end)
+	for i, node in ipairs(list) do list[i] = node_info(node) end
+	return setmetatable(list, { __jsontype = "array" })
+end
+local function set(nodes) local s = {} for _, node in ipairs(nodes) do s[node] = true end return s end
+
+local improve = {}
+function improve.passives(calc, base, score)
+	local spec, granted = build.spec, build.calcsTab.mainEnv.grantedPassives or {}
+	local additions, removals = {}, {}
+	for id, node in pairs(spec.nodes) do
+		local path = node.path
+		if not node.alloc and path and #path > 0 and #path <= MAX_PATH and node.modKey ~= "" and not granted[id] and not node.ascendancyName
+			-- Oyunun ağacında adıyla aranıp bulunabilen düğümler hedef olur; küçükler yolun içinde görünür.
+			and (node.type == "Notable" or node.type == "Keystone") and not node.isOnlyWeaponSet and #(node.intuitiveLeapLikesAffecting or {}) == 0 then
+			path = spec:GetAllocationPath(node, 0)
+			if path and #path <= MAX_PATH then
+				local output = calc({ addNodes = set(path) })
+				local gain = score(output)
+				if gain > 0.0005 and playable(output, base) then additions[#additions + 1] = { node = node, path = path, output = output, gain = gain } end
+			end
+		elseif node.alloc and node.type ~= "ClassStart" and not node.ascendancyName and not node.isFreeAllocate and (node.allocMode or 0) == 0 and node.depends and #node.depends <= MAX_PATH then
+			local fine = true
+			for _, other in ipairs(node.depends) do
+				if (other.allocMode or 0) ~= 0 or other.type == "Socket" or other.containJewelSocket or other.ascendancyName or granted[other.id] then fine = false end
+			end
+			if fine then
+				local loss = -score(calc({ removeNodes = set(node.depends) }))
+				removals[#removals + 1] = { node = node, nodes = node.depends, loss = loss, unmeasured = loss <= 0.0005 }
+			end
+		end
+	end
+
+	local points = {}
+	for _, add in ipairs(additions) do
+		points[#points + 1] = { rank = add.gain / #add.path, key = add.node.id, base = base, output = add.output,
+			show = { points = #add.path, add = node_list(add.path), target = node_info(add.node) } }
+	end
+
+	-- Yer değiştirme: aynı sayıda puanı en az kayıpla boşaltan dallar bulunur, sonuç birlikte hesaplanır.
+	table.sort(additions, function(a, b) if a.gain ~= b.gain then return a.gain > b.gain end return a.node.id < b.node.id end)
+	table.sort(removals, function(a, b)
+		local x, y = a.loss / #a.nodes, b.loss / #b.nodes
+		if x ~= y then return x < y end
+		return a.node.id < b.node.id
+	end)
+	local swaps = {}
+	for i = 1, math.min(30, #additions) do
+		local add, options = additions[i], {}
+		local needed = #add.path
+		local linked = {}
+		for _, node in ipairs(add.path) do for _, other in ipairs(node.linked) do if other.alloc then linked[other] = true end end end
+		local function usable(removal)
+			for _, node in ipairs(removal.nodes) do if linked[node] then return false end end
+			return true
+		end
+		for _, removal in ipairs(removals) do
+			if #removal.nodes >= needed and usable(removal) then options[#options + 1] = { parts = { removal }, loss = removal.loss } end
+		end
+		local parts, taken, freed, loss = {}, {}, 0, 0
+		for _, removal in ipairs(removals) do
+			if freed >= needed then break end
+			local overlaps = not usable(removal)
+			for _, node in ipairs(removal.nodes) do overlaps = overlaps or taken[node] end
+			if not overlaps then
+				parts[#parts + 1], freed, loss = removal, freed + #removal.nodes, loss + removal.loss
+				for _, node in ipairs(removal.nodes) do taken[node] = true end
+			end
+		end
+		if freed >= needed and #parts > 1 then options[#options + 1] = { parts = parts, loss = loss } end
+		for index, option in ipairs(options) do option.index = index end
+		table.sort(options, function(a, b) if a.loss ~= b.loss then return a.loss < b.loss end return a.index < b.index end)
+		local top
+		for j = 1, math.min(3, #options) do
+			local nodes, unmeasured = {}, false
+			for _, part in ipairs(options[j].parts) do
+				unmeasured = unmeasured or part.unmeasured
+				for _, node in ipairs(part.nodes) do nodes[#nodes + 1] = node end
+			end
+			local output = calc({ addNodes = set(add.path), removeNodes = set(nodes) })
+			local gain = score(output)
+			if gain > 0.0005 and playable(output, base) and (not top or gain > top.rank) then
+				top = { rank = gain, key = add.node.id, base = base, output = output,
+					show = { points = needed, freed = #nodes, add = node_list(add.path), remove = node_list(nodes), target = node_info(add.node), unmeasured = unmeasured or nil } }
+			end
+		end
+		if top then swaps[#swaps + 1] = top end
+	end
+	return { points = best(points), swaps = best(swaps) }
+end
+
+function improve.supports(calc, base, score)
+	local tab, group = build.skillsTab, build.skillsTab.socketGroupList[build.mainSocketGroup]
+	local active, list, used, result = {}, group and group.gemList or {}, {}, {}
+	for _, skill in ipairs(build.calcsTab.mainEnv.player.activeSkillList) do
+		if group and skill.socketGroup == group and skill.activeEffect then active[#active + 1] = skill end
+	end
+	if not active[1] then return { supports = best(result) } end
+	local supports = {}
+	for index, gem in ipairs(list) do
+		if gem.gemData and gem.gemData.grantedEffect.support and gem.enabled then supports[#supports + 1] = index end
+	end
+	for _, other in ipairs(tab.socketGroupList) do
+		for _, gem in ipairs(other.gemList) do if gem.gemData then used[gem.gemData.id] = (used[gem.gemData.id] or 0) + 1 end end
+	end
+	local function try(index, gem)
+		local old = list[index]
+		if gem then list[index] = gem else table.remove(list, index) end
+		tab:ProcessSocketGroup(group)
+		local ok, output = pcall(calc)
+		if gem then list[index] = old else table.insert(list, index, old) end
+		tab:ProcessSocketGroup(group)
+		if not ok then error(output, 0) end
+		return output
+	end
+	-- Sökülünce değer kaybettirmeyen support'un işini (ek mermi, süre, bekleme) PoB2 ölçmüyordur; değiştirilmesi önerilmez.
+	local places, kept = {}, {}
+	for _, index in ipairs(supports) do
+		if score(try(index)) < -0.0005 then places[#places + 1] = { index = index, gem = list[index] } else kept[#kept + 1] = list[index].gemData.name end
+	end
+	-- Item'ın verdiği yeteneğin kaç yuvası olduğu bilinmez; onda yalnızca takılı olanlar değiştirilir.
+	if #supports < MAX_SUPPORTS and not group.source then places[#places + 1] = { index = #list + 1 } end
+
+	local tops = {}
+	for id, data in pairs(build.data.gems) do
+		local effect = data.grantedEffect
+		local level = effect.levels and effect.levels[1] and effect.levels[1].levelRequirement or 1
+		local fits = effect.support and not effect.legacy and not effect.hidden and not effect.fromItem and not effect.fromTree and level <= build.characterLevel and not (effect.isLineage and used[id])
+		if fits then
+			fits = false
+			for _, skill in ipairs(active) do fits = fits or calcLib.canGrantedEffectSupportActiveSkill(effect, skill) end
+		end
+		if fits then
+			for _, place in ipairs(places) do
+				-- Aynı aileden iki support bir yetenekte birlikte çalışmaz.
+				local clash = false
+				for _, index in ipairs(supports) do
+					local other = list[index].gemData
+					if index ~= place.index and (other.id == id or data.gemFamily and data.gemFamily == other.gemFamily) then clash = true end
+				end
+				if not clash and not (place.gem and place.gem.gemData.id == id) then
+					local output = try(place.index, { level = tab:ProcessGemLevel(data), quality = 0, count = 1, enabled = true, enableGlobal1 = true, enableGlobal2 = true, gemId = id, nameSpec = data.name, skillId = data.grantedEffectId })
+					local gain = score(output)
+					if gain > 0.0005 and playable(output, base) and (not tops[id] or gain > tops[id].rank) then
+						tops[id] = { rank = gain, key = id, base = base, output = output,
+							show = { gem = data.name, about = plain(effect.description), replaced = place.gem and place.gem.gemData.name, lineage = effect.isLineage and true or nil } }
+					end
+				end
+			end
+		end
+	end
+	for _, entry in pairs(tops) do result[#result + 1] = entry end
+	return { supports = best(result), kept = setmetatable(kept, { __jsontype = "array" }) }
+end
+
+-- Takılı her rare item'a, o item türünde çıkabilen ve üstünde olmayan özellikler tek tek eklenir.
+function improve.items(calc, base, score)
+	local rows = {}
+	local function shape(line) return (plain(line):gsub("%([%d%.%-]+%)", "#"):gsub("%d+%.?%d*", "#"):gsub("[+%-]", ""):lower()) end
+	for _, slot in ipairs(build.itemsTab.orderedSlots) do
+		local item = build.itemsTab.items[slot.selItemId]
+		if item and item.rarity == "RARE" and item.base and not slot.inactive and not item.base.flask and not item.base.charm and not slot.nodeId
+			and (not slot.weaponSet or slot.weaponSet == (build.calcsTab.mainEnv.weaponSet or build.itemsTab.activeItemSet.weaponSet)) then
+			local present, tiers = {}, {}
+			for _, line in ipairs(item.explicitModLines) do present[shape(line.line)] = true end
+			for id, mod in pairs(build.data.itemMods.Item) do
+				if (mod.type == "Prefix" or mod.type == "Suffix") and mod.level <= build.characterLevel and item:GetModSpawnWeight(mod) > 0 then
+					local old = tiers[mod.group]
+					if not old or mod.level > old.level or mod.level == old.level and id < old.id then tiers[mod.group] = { level = mod.level, id = id, mod = mod } end
+				end
+			end
+			local raw = item:BuildRaw()
+			local found = {}
+			for group, tier in pairs(tiers) do
+				local lines, known = {}, false
+				for _, line in ipairs(tier.mod) do
+					known = known or present[shape(line)]
+					-- Zarın ortası: en iyi değere göre hesaplanırsa kazanç abartılır.
+					lines[#lines + 1] = (line:gsub("%((%-?[%d%.]+)%-(%-?[%d%.]+)%)", function(low, high)
+						local middle = (tonumber(low) + tonumber(high)) / 2
+						return low:find("%.") and string.format("%.1f", middle) or tostring(math.floor(middle))
+					end))
+				end
+				if not known then
+					local ok, changed = pcall(function() return new("Item"):Item(raw .. "\n" .. table.concat(lines, "\n")) end)
+					if ok and changed.base then
+						local output = calc({ repSlotName = slot.slotName, repItem = changed })
+						local gain = score(output)
+						if gain > 0.0005 then
+							found[#found + 1] = { rank = gain, key = slot.slotName .. group, base = base, output = output,
+								show = { slots = { slot.slotName }, affix = tier.mod.type, lines = lines } }
+						end
+					end
+				end
+			end
+			-- Aynı özellik birkaç yuvada aynı kazancı veriyorsa tek satırda gösterilir.
+			for _, entry in ipairs(found) do
+				local key = table.concat(entry.show.lines, "\n") .. string.format("|%.4f", entry.rank)
+				if rows[key] then table.insert(rows[key].show.slots, slot.slotName) else rows[key] = entry end
+			end
+		end
+	end
+	local result = {}
+	for _, entry in pairs(rows) do result[#result + 1] = entry end
+	return { items = best(result, 12) }
+end
+
+function commands.improve(request)
+	need_build()
+	local run = improve[request.part]
+	if not run then fail("engine") end
+	local calc, base = build.calcsTab:GetMiscCalculator()
+	return run(calc, base, scorer(request.goal, base))
+end
+
+--- PoB'nin kodun içine kaydettiği değerlerle karşılaştırma testi için bütün sonuçlar.
+function commands.stats()
+	need_build()
+	local all = {}
+	for name, value in pairs(build.calcsTab.mainOutput) do
+		if type(value) == "number" then all[name] = value end
+	end
+	return all
+end
+
+return function(text)
+	local request = json.decode(text)
+	local ok, result = xpcall(function() return commands[request.cmd](request) end, function(e)
+		return type(e) == "table" and e or { code = "engine", message = tostring(e) }
+	end)
+	return json.encode(ok and { ok = result } or { error = result })
+end
