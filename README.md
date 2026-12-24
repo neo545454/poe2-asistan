@@ -16,7 +16,7 @@ Bu program Grinding Gear Games ile bağlantılı değildir.
 6. **Build** sekmesine PoB2 kodunu (veya pobb.in, poe.ninja, maxroll.gg, poe2db.tw, pob.codes bağlantısını) yapıştırınca Ctrl+D penceresi item'ın karakterinin DPS'ine, dayanıklılığına ve dirençlerine etkisini de gösterir. Oyunda item değiştirince kodu yenile. Aynı sekmedeki **En çok ne kazandırır?** hangi pasifin, support'un ve item özelliğinin karakterini en çok güçlendireceğini sıralar.
 7. Ctrl+D penceresinde satırın sonundaki **×** özelliği aramadan çıkarır. **+ Özellik ekle** kutusuna yazarak (Türkçe veya İngilizce) istediğin özelliği ekleyebilirsin. "İşaretliler: en az N tanesi olsun" benzer item'ları da bulur.
 8. **Patch Notları** sekmesi son sürümlerde güçlendirilen ve zayıflatılanları tarihiyle ve Türkçe gösterir. Yeni bir yamanın bazı satırları, program güncellenene kadar İngilizce görünebilir. Yeni sürüm gelince sekmede sarı nokta çıkar.
-9. Yeni sürüm çıkınca program açılışta haber verir; **Şimdi güncelle** düğmesi indirip kurar ve programı yeniden başlatır. Depo gizliyken bu çalışmaz.
+9. Yeni sürüm çıkınca program açılışta haber verir; **Şimdi güncelle** düğmesi indirip kurar ve programı yeniden başlatır.
 10. Kalguuran Expedition etkinliğinde **Runeshape Combinations** paneli açılınca ödüllerin fiyatları (poe.ninja) kendiliğinden yanına yazılır, tuşa basmak gerekmez. En değerli ödül sarıdır; **~** az satıldığı için fiyatın kesin olmadığını gösterir. Ayarlar'dan kapatılabilir.
 11. Oyundaki pencere büyük veya küçük gelirse Ayarlar'dan boyutunu değiştir.
 12. Arama sonucunda satıcı adına tıklayınca o satıcının aramana uyan ilanları trade sitesinde açılır.

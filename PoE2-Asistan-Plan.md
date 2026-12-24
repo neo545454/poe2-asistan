@@ -1,7 +1,7 @@
 # PoE2 Asistan: Proje Planı
 
 **Tarih:** 22 Aralık 2026 (güncelleme: 24 Aralık 2026)
-**Durum:** 1. aşama (0.1.0) ve 2. aşama (0.2.0) bitti. 3. aşama sürüyor. Proje 24 Aralık 2026'da yeni GitHub hesabına taşındı; orada henüz yayımlanmış sürüm yok. Ayrıntı: [Nerede kaldık](#nerede-kaldık)
+**Durum:** 1. aşama (0.1.0) ve 2. aşama (0.2.0) bitti. 3. aşama sürüyor. GitHub'da henüz yayımlanmış sürüm yok. Ayrıntı: [Nerede kaldık](#nerede-kaldık)
 **Ad:** "PoE2 Asistan" geçici isim.
 
 ## Nerede kaldık
@@ -59,10 +59,10 @@
 - [x] Program açılınca yeni sürüm varsa "Şimdi güncelle" düğmesi çıkar; indirip kurar ve yeniden başlatır. Oyun öndeyse pencere kendiliğinden açılmaz.
 - [x] Patch notlarının tam Türkçesi: 0.5.5 – 1.0.1 arası elle çevrildi (`public/data/patch-tr.json`). Yeni yamalarda yalnızca kalıba uyan satırlar kendiliğinden çevrilir (`src/core/patch-tr.ts`); kalanlar sözlüğe eklenene kadar İngilizce görünür.
 - [x] Üst çubukta "Aç / Gizle" tuşu (F11); tıklanıp başka tuş atanabilir
-- [x] Kalguuran Expedition ödül panelinde ("Runeshape Combinations") fiyatların tuşsuz, kendiliğinden panelin yanına yazılması (ekran görüntüsünde denendi, oyunda henüz denenmedi)
+- [x] Kalguuran Expedition ödül panelinde ("Runeshape Combinations") fiyatların tuşsuz, kendiliğinden panelin yanına yazılması (proje sahibi oyunda denedi, çalışıyor)
 - [ ] Support gem kullanınca açılan, sahip olunmayan support'ların da listelendiği ekranda Ctrl+T çalışmıyor (düzeltmek için o ekranın görüntüsü bekleniyor)
 
-**Repo:** https://github.com/neo545454/poe2-asistan (gizli; 24 Aralık 2026'da taşındı, eski depo sürümleriyle birlikte silindi). Güncellemeler Releases sayfasından gelecek; depo gizliyken indirme bağlantısı ve otomatik güncelleme çalışmaz. İmza anahtarı yalnızca proje sahibinin bilgisayarındadır (`~/.tauri/poe2-asistan.key`); kaybolursa kurulu programlar yeni sürüm alamaz.
+**Repo:** https://github.com/neo545454/poe2-asistan (herkese açık). Güncellemeler Releases sayfasından gelecek; ilk sürüm yayımlanana kadar indirme bağlantısı ve otomatik güncelleme çalışmaz. İmza anahtarı yalnızca proje sahibinin bilgisayarındadır (`~/.tauri/poe2-asistan.key`); kaybolursa kurulu programlar yeni sürüm alamaz.
 
 **2. aşama** (tamamlandı, 24 Aralık 2026)
 - PoB2 0.28.0 motoru (oyunun 1.0.1 sürümü) programın içinde. Build sekmesine PoB2 kodu veya bağlantısı yapıştırılıyor, hesaplanacak yetenek seçiliyor. Ctrl+D penceresi item takılınca DPS, dayanıklılık (EHP), can ve dirençlerin nasıl değişeceğini gösteriyor.
