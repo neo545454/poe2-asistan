@@ -1,4 +1,4 @@
-//! pathofexile.com/trade2 istemcisi. İstekler yalnızca arayüzdeki butonlardan gelir.
+//! pathofexile.com/trade2 istemcisi. İstekler arayüzdeki butonlardan, skill ödülü göründüğünde de `rewards.rs`den gelir.
 
 use crate::limiter::Limiter;
 use reqwest::{header::HeaderMap, Client, RequestBuilder, StatusCode};
@@ -42,6 +42,12 @@ impl Trade {
             fetch: Mutex::new(Limiter::new(&[(6, 5), (12, 13)])),
             cache: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Kendiliğinden arama yapılabilir mi? İstek hakkının en az yarısı kullanıcıya kalır.
+    pub fn has_spare(&self) -> bool {
+        let now = Instant::now();
+        [&self.search, &self.fetch].iter().all(|limiter| limiter.lock().unwrap().half_free(now))
     }
 
     pub async fn leagues(&self) -> Result<Value, TradeError> {

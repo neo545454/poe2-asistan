@@ -228,7 +228,7 @@ Programdaki PoB2 sürümü 0.28.0, pasif ağacı 1.0. Yaklaşık 590 aktif skill
 - Ctrl+D ve Ctrl+T'de ekran basış başına en fazla bir kez okunur: Ctrl+D'de lig ve kartın yeri için, Ctrl+T'de kartı tanımak ve yerini bulmak için.
 - Ödül fiyatları açıkken (varsayılan) ekran, yalnızca oyun öndeyken, saniyede bir iki kez alınır ve Kalguuran Expedition ödül paneli aranır. Yazı okuma yalnızca panele benzeyen alan bulununca çalışır. Ayarlar'dan kapatılır.
 - Görüntü hiçbir durumda kaydedilmez ve gönderilmez.
-- Trade sitesine arama isteği yalnızca kullanıcı "Ara", "10 ilan daha" veya "Maliyeti hesapla"ya basınca gider. Program açılırken yalnızca lig listesi ve patch notları (PoE2 Wiki) istenir. Ödül paneli görününce poe.ninja fiyatları indirilir, en çok yarım saatte bir yenilenir; istekte yalnızca lig ve item türü bulunur. PoB2 bağlantısı yapıştırılırsa kod o siteden indirilir.
+- Trade sitesine arama isteği kullanıcı "Ara", "10 ilan daha" veya "Maliyeti hesapla"ya basınca gider. Tek istisna (proje sahibinin kararı, 24 Aralık 2026): ödül panelinde görünen skill'ler birer birer kendiliğinden aranır; istek hakkının en çok yarısı kullanılır ve sonuç 3 saat saklanır. Program açılırken yalnızca lig listesi ve patch notları (PoE2 Wiki) istenir. Ödül paneli görününce poe.ninja fiyatları indirilir, en çok yarım saatte bir yenilenir; istekte yalnızca lig ve item türü bulunur. PoB2 bağlantısı yapıştırılırsa kod o siteden indirilir.
 - `POESESSID` istenmez.
 
 **Kalan risk:** Trade sitesinin arama API'si GGG'nin resmi dokümanında yok ve GGG dokümanda olmayan adreslerin kullanımını yasaklıyor. Birçok yaygın araç yine de kullanıyor. Risk düşük tutulur ama sıfır değildir. Programı kullanacak arkadaşların da bunu bilmesi gerekir.

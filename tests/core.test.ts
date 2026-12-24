@@ -510,7 +510,7 @@ describe("pasifler", () => {
 });
 
 describe("ödül fiyatları", () => {
-  const row = { y: 0, amount: 1, exalted: 17.85, divine: 0.061, thin: false };
+  const row = { y: 0, amount: 1, exalted: 17.85, divine: 0.061, thin: false, pending: false };
   test("birim, basamak ve belirsizlik", () => {
     expect(rewardText(row, "tr")).toBe("17,9 ex");
     expect(rewardText({ ...row, exalted: 0.83, thin: true }, "en")).toBe("~0.8 ex");
@@ -518,5 +518,6 @@ describe("ödül fiyatları", () => {
     expect(rewardText({ ...row, exalted: 438, divine: 1.5 }, "tr")).toBe("1,5 div");
     expect(rewardText({ ...row, amount: null }, "tr")).toBe("tanesi 17,9 ex");
     expect(rewardText({ ...row, exalted: null, divine: null }, "tr")).toBe("fiyat yok");
+    expect(rewardText({ ...row, exalted: null, divine: null, pending: true }, "tr")).toBe("aranıyor…");
   });
 });

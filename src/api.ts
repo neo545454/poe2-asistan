@@ -17,8 +17,8 @@ export interface Settings {
   reward_prices: boolean;
 }
 export interface PopupContent { mode: "price" | "translate"; text: string | null; screen: ScreenLine[] | null }
-/** `amount` okunamadıysa null olur ve değer tek tanesinindir. Fiyat bilinmiyorsa `exalted` null olur. */
-export interface RewardRow { y: number; amount: number | null; exalted: number | null; divine: number | null; thin: boolean }
+/** `amount` okunamadıysa null olur ve değer tek tanesinindir. Fiyat bilinmiyorsa `exalted` null olur; `pending`: skill fiyatı aranıyor. */
+export interface RewardRow { y: number; amount: number | null; exalted: number | null; divine: number | null; thin: boolean; pending: boolean }
 export interface RewardPrices { rows: RewardRow[]; font: number; left: boolean }
 export type TradeError =
   | { kind: "rate_limit"; seconds: number }

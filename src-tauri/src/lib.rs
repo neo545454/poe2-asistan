@@ -422,6 +422,8 @@ fn watch_rewards(handle: AppHandle) {
     let mut found = Vec::new();
     let mut shown: Option<(game::Rect, Vec<rewards::Row>)> = None;
     let mut misses = 0;
+    // Skill araması sürerken ve hemen sonrasında yenisi başlamaz: bu saniyeye kadar beklenir.
+    let skill_wait = Arc::new(AtomicU64::new(0));
     let mut pause = 3000;
     loop {
         std::thread::sleep(Duration::from_millis(pause));
@@ -475,12 +477,32 @@ fn watch_rewards(handle: AppHandle) {
         let (Some(view), Some(at)) = (view, panel) else { continue };
         let now = rewards::now();
         if prices.lock().unwrap().start_refresh(&league, now) {
-            let (prices, cache) = (prices.clone(), cache.clone());
+            let (prices, cache, league) = (prices.clone(), cache.clone(), league.clone());
             tauri::async_runtime::spawn(async move {
                 if let Some(new) = rewards::download(league).await {
                     prices.lock().unwrap().merge(new, &cache);
                 }
             });
+        }
+        if now >= skill_wait.load(Ordering::SeqCst) && handle.state::<App>().trade.has_spare() {
+            let next = prices.lock().unwrap().next_skill(&found, now);
+            if let Some(skill) = next {
+                skill_wait.store(now + 60, Ordering::SeqCst);
+                let (handle, prices, cache, wait) = (handle.clone(), prices.clone(), cache.clone(), skill_wait.clone());
+                tauri::async_runtime::spawn(async move {
+                    let result = rewards::offers(&handle.state::<App>().trade, &league, &skill).await;
+                    let now = rewards::now();
+                    let pause = match result {
+                        Ok(offers) => {
+                            prices.lock().unwrap().add_skill(&league, &skill, &offers, now, &cache);
+                            3
+                        }
+                        Err(TradeError::RateLimit { seconds }) => seconds.max(60),
+                        Err(_) => 60,
+                    };
+                    wait.store(now + pause, Ordering::SeqCst);
+                });
+            }
         }
         let Some(rows) = prices.lock().unwrap().price(&found, now) else { continue };
         if shown.as_ref().is_some_and(|(p, r)| *p == at && *r == rows) {

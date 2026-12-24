@@ -57,6 +57,12 @@ impl Limiter {
         wait
     }
 
+    /// Hiçbir pencerenin yarısı dolmadıysa true. Kendiliğinden yapılan istekler kalan yarıyı kullanıcıya bırakır.
+    pub fn half_free(&self, now: Instant) -> bool {
+        let used = |rule: &Rule| self.hits.iter().filter(|hit| **hit + rule.window > now).count();
+        self.wait_time(now).is_zero() && self.rules.iter().all(|rule| (used(rule) + 1) * 2 <= rule.max)
+    }
+
     /// Yer varsa isteği sayar; yoksa beklenmesi gereken süreyi döndürür.
     pub fn try_acquire(&mut self, now: Instant) -> Result<(), Duration> {
         let wait = self.wait_time(now);
@@ -125,6 +131,20 @@ mod tests {
         assert!(l.try_acquire(t + SEC).is_ok());
         assert_eq!(l.try_acquire(t + 2 * SEC), Err(8 * SEC));
         assert!(l.try_acquire(t + 10 * SEC).is_ok());
+    }
+
+    #[test]
+    fn background_requests_leave_half_of_the_limit() {
+        let mut l = Limiter::new(&[(5, 10), (30, 300)]);
+        let t = Instant::now();
+        for _ in 0..2 {
+            assert!(l.half_free(t));
+            l.try_acquire(t).unwrap();
+        }
+        assert!(!l.half_free(t));
+        assert!(l.half_free(t + 10 * SEC));
+        l.block(60 * SEC, t);
+        assert!(!l.half_free(t + 10 * SEC));
     }
 
     #[test]
