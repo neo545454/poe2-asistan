@@ -1,22 +1,22 @@
-import { type Applied, type Character, type Goal, type Improvements, type ItemChange, type PassiveChange, type PassiveNode, type SupportChange, type Wanted, api } from "../api";
+import { type Applied, type Character, type Goal, type Improvements, type ItemChange, type PassiveChange, type PassiveNode, type Settings, type SupportChange, type Wanted, api } from "../api";
 import { loadDescriptions } from "../core/data";
 import { dps, slotName } from "../core/stats";
 import { toTurkish } from "../core/turkish";
 import { type Key, t } from "../i18n";
 import { buildError, details, verdict } from "./compare";
+import { type Change, costView } from "./cost";
 import { h } from "./dom";
 import { inLanguage } from "./language";
 
 const GOALS: Goal[] = ["balanced", "dps", "ehp"];
 const PARTS = ["passives", "supports", "items"] as const;
 
-type Change = PassiveChange | SupportChange | ItemChange;
 type Work = (task: () => Promise<Character | null>) => Promise<void>;
 interface Run {
   character: Character; goal: Goal; found: Partial<Improvements>; error?: unknown; busy: boolean;
   /** Seçilen öneriler ve ekranda görünen adları */
   chosen: Map<Change, string>;
-  together?: { result?: Applied; names: string[]; error?: unknown };
+  together?: { result?: Applied; names: string[]; error?: unknown; cost?: ReturnType<typeof costView> };
 }
 /** Sekme veya dil değişince yeniden hesaplanmaz. */
 let run: Run | undefined;
@@ -43,12 +43,15 @@ async function start(character: Character) {
   if (run === mine) redraw();
 }
 
-async function combine(mine: Run) {
+async function combine(mine: Run, settings: Settings) {
+  const changes = [...mine.chosen.keys()];
   const names = [...mine.chosen.values()];
   const together: Run["together"] = (mine.together = { names });
   drawBar();
   try {
-    together.result = await api.applyChanges([...mine.chosen.keys()].map((c) => c.apply), mine.goal);
+    const result = (together.result = await api.applyChanges(changes.map((c) => c.apply), mine.goal));
+    together.cost = costView({ result, changes, settings, goal: mine.goal, level: mine.character.level, equipped: mine.found.items?.equipped ?? {},
+      alive: () => run === mine && mine.together === together });
   } catch (error) {
     together.error = error;
   }
@@ -60,11 +63,11 @@ async function combine(mine: Run) {
 }
 
 /** Karakteri en çok güçlendirecek değişiklikler. Düğmeye basılınca hesaplanır, bölümler bittikçe görünür. */
-export function showImprovements(character: Character, work: Work, find: (wanted: Wanted) => void): HTMLElement {
+export function showImprovements(character: Character, work: Work, find: (wanted: Wanted) => void, settings: Settings): HTMLElement {
   const root = h("section", { className: "improve" });
   if (run?.character !== character) run = undefined;
   const bar = h("div", { className: "bar" });
-  drawBar = () => bar.replaceChildren(...(run ? togetherView(run, work, () => redraw()) : []));
+  drawBar = () => bar.replaceChildren(...(run ? togetherView(run, work, () => redraw(), settings) : []));
   choose = (change, name, on) => {
     if (!run) return;
     if (on) run.chosen.set(change, name);
@@ -92,18 +95,20 @@ export function showImprovements(character: Character, work: Work, find: (wanted
 
 let choose: (change: Change, name: string, on: boolean) => void = () => {};
 
-function togetherView(run: Run, work: Work, clear: () => void): Array<HTMLElement> {
+function togetherView(run: Run, work: Work, clear: () => void, settings: Settings): Array<HTMLElement> {
   if (!run.chosen.size) return [];
   const { together } = run;
   const result = together?.result;
   const waiting = !!together && !result && !together.error;
+  together?.cost?.draw();
   return [
     ...(result ? [combined(result, together!.names, work)] : []),
+    ...(together?.cost ? [together.cost.root] : []),
     ...(together?.error ? [h("p", { className: "message", role: "alert" }, buildError(together.error))] : []),
     h("div", { className: "actions" },
       h("span", { className: "count", role: "status" }, waiting ? t("improving") : t("selected", { n: run.chosen.size })),
       h("button", { type: "button", onclick: () => { run.chosen.clear(); run.together = undefined; clear(); } }, t("clearChoice")),
-      !result && h("button", { type: "button", className: "primary", disabled: waiting || run.busy, onclick: () => void combine(run) }, t("together"))),
+      !result && h("button", { type: "button", className: "primary", disabled: waiting || run.busy, onclick: () => void combine(run, settings) }, t("together"))),
   ];
 }
 

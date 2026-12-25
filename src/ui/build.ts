@@ -43,7 +43,7 @@ export async function showBuild(root: HTMLElement, settings: Settings, find: (wa
   };
 
   const draw = () => view.replaceChildren(
-    ...(character ? [summary(character, work), showImprovements(character, work, find), h("details", { className: "renew" }, h("summary", {}, t("buildChange")), form())] : [form()]),
+    ...(character ? [summary(character, work), showImprovements(character, work, find, settings), h("details", { className: "renew" }, h("summary", {}, t("buildChange")), form())] : [form()]),
     status, h("p", { className: "note" }, t("buildCredit")));
 
   if (character !== undefined) return draw();

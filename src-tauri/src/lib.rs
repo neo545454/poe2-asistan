@@ -117,6 +117,17 @@ async fn trade_fetch(app: State<'_, App>, ids: Vec<String>, query: String) -> Re
     app.trade.fetch(&ids, &query).await
 }
 
+/// Trade sitesindeki istek hakkının yarısı boş mu? Uzun süren maliyet hesabı Ctrl+D'yi bekletmesin.
+#[tauri::command]
+fn trade_spare(app: State<App>) -> bool {
+    app.trade.has_spare()
+}
+
+#[tauri::command]
+async fn currency_rates(league: String) -> Result<std::collections::HashMap<String, f64>, String> {
+    rewards::rates(&league).await.ok_or_else(|| "network".into())
+}
+
 #[tauri::command]
 async fn get_build(app: State<'_, App>) -> Result<Option<Value>, Value> {
     app.build.info().await
@@ -585,6 +596,8 @@ pub fn run() {
             trade_search,
             trade_exchange,
             trade_fetch,
+            trade_spare,
+            currency_rates,
             patch_notes,
             get_build,
             load_build,

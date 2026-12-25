@@ -177,6 +177,9 @@ main .message { margin-top: 8px; }
 /* Çubuk, liste boyunca pencerenin altında görünür kalsın. */
 .bar { display: contents; }
 .what .link { font-size: 13px; }
+.cost input { width: 90px; }
+.cost table { margin-top: 10px; }
+.cost td { vertical-align: top; }
 .wanted select { padding: 2px 6px; color: var(--text); }
 .improve .actions { align-items: center; }
 .improve .actions .primary { flex: none; }

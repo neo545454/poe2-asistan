@@ -200,6 +200,31 @@ pub async fn download(league: String) -> Option<Prices> {
     (!prices.items.is_empty()).then_some(prices)
 }
 
+/// Para birimlerinin divine cinsinden değeri. Anahtarlar trade sitesindeki adlardır ("exalted", "regal").
+pub async fn rates(league: &str) -> Option<HashMap<String, f64>> {
+    let client = reqwest::Client::builder().user_agent("poe2-asistan").timeout(Duration::from_secs(20)).build().ok()?;
+    let response = client.get(API).query(&[("league", league), ("type", "Currency")]).send().await.ok()?.error_for_status().ok()?;
+    read_rates(&response.json().await.ok()?)
+}
+
+fn read_rates(data: &Value) -> Option<HashMap<String, f64>> {
+    if data["core"]["primary"] != "divine" {
+        return None;
+    }
+    let mut rates: HashMap<String, f64> = data["lines"]
+        .as_array()?
+        .iter()
+        .filter_map(|line| Some((line["id"].as_str()?.to_owned(), line["primaryValue"].as_f64().filter(|v| *v > 0.0)?)))
+        .collect();
+    for (id, per_divine) in data["core"]["rates"].as_object()? {
+        if let Some(rate) = per_divine.as_f64().filter(|rate| *rate > 0.0) {
+            rates.insert(id.clone(), 1.0 / rate);
+        }
+    }
+    rates.insert("divine".into(), 1.0);
+    rates.contains_key("exalted").then_some(rates)
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Skill {
     name: String,
@@ -504,6 +529,14 @@ mod tests {
         let priced = &p.price(&found, 2000).unwrap()[0];
         assert!(priced.divine.is_none() && !priced.pending && p.next_skill(&found, 2000).is_none());
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn reads_currency_rates() {
+        let data = json!({ "core": { "primary": "divine", "rates": { "exalted": 200.0 } }, "lines": [{ "id": "regal", "primaryValue": 0.001 }, { "id": "x", "primaryValue": 0.0 }] });
+        let rates = read_rates(&data).unwrap();
+        assert_eq!((rates["exalted"], rates["regal"], rates["divine"], rates.len()), (0.005, 0.001, 1.0, 3));
+        assert!(read_rates(&json!({ "core": { "primary": "exalted" } })).is_none());
     }
 
     /// Trade sitesine iki istek atar: cargo test --lib live_skill -- --ignored --nocapture

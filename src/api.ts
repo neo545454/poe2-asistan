@@ -77,6 +77,8 @@ interface Suggestion extends Effect { apply: { kind: "passive" | "support" | "it
 export interface Applied extends Effect {
   /** Birlikte uygulanamayanların 1'den başlayan sırası */
   skipped: number[];
+  /** Item özelliklerinin eklendiği yuvalar; number, seçimdeki 1'den başlayan sıra */
+  placed: Array<{ number: number; slot: string }>;
   /** Gereken yeni pasif puanı; eksiyse puan artar */
   points: number;
   attributes?: { name: string; count: number };
@@ -114,6 +116,9 @@ export const api = {
   search: (league: string, body: unknown) => invoke<SearchResult>("trade_search", { league, body }),
   exchange: (league: string, body: unknown) => invoke<ExchangeResult>("trade_exchange", { league, body }),
   fetch: (ids: string[], query: string) => invoke<{ result: Array<Listing | null> }>("trade_fetch", { ids, query }),
+  tradeSpare: () => invoke<boolean>("trade_spare"),
+  /** Para birimlerinin divine cinsinden değeri */
+  currencyRates: (league: string) => invoke<Record<string, number>>("currency_rates", { league }),
   build: () => invoke<Character | null>("get_build"),
   loadBuild: (code: string) => invoke<Character>("load_build", { code }),
   buildSkill: (skill: number) => invoke<Character>("set_build_skill", { skill }),

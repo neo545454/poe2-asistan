@@ -34,6 +34,8 @@ export interface Search {
   exactBase: boolean;
   /** İşaretli özelliklerden en az kaçı bulunsun; boşsa hepsi. */
   atLeast?: number;
+  /** Eklenen özellikler şart sayılır, işaretli diğerlerinden en az bu kadarı aranır. Maliyet hesabı kullanır. */
+  keep?: number;
   filters: Filter[];
   unmatched: Mod[];
 }
@@ -249,6 +251,7 @@ export function buildQuery(search: Search, status: string, seller?: string) {
 
   const and: unknown[] = [];
   const groups: unknown[] = [];
+  const own: unknown[] = [];
   for (const f of search.filters.filter((f) => f.on)) {
     if (f.kind === "prop") {
       const value = range(f);
@@ -257,9 +260,12 @@ export function buildQuery(search: Search, status: string, seller?: string) {
     }
     const value = f.option !== undefined ? { option: f.option } : range(f);
     const entries = f.ids!.map((id) => ({ id, ...(value && { value }) }));
-    if (entries.length === 1) and.push(entries[0]);
+    if (search.keep !== undefined && !f.added) own.push(...entries);
+    else if (entries.length === 1) and.push(entries[0]);
     else groups.push({ type: "count", value: { min: 1 }, filters: entries });
   }
+
+  if (search.keep) groups.push({ type: "count", value: { min: search.keep }, filters: own });
 
   // "En az N tanesi": bütün özellikler tek grupta sayılır.
   if (search.atLeast && search.atLeast < and.length) {

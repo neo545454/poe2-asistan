@@ -13,6 +13,7 @@ import { parsePatch } from "../src/core/patch";
 import { addPatchLines, patchTurkish } from "../src/core/patch-tr";
 import patchLines from "../public/data/patch-tr.json";
 import { findStats, statChoices, toFilter } from "../src/core/stat-search";
+import { cheapestCut, keepingSearch, medianPrice, mostKept } from "../src/core/cost";
 import { wantedSearch } from "../src/core/wanted";
 import { type GemName, type ScreenLine, cardFromScreen } from "../src/core/screen";
 import { addDescriptions, addGemLines, toTurkish, translateLine, translateLines, translateStat } from "../src/core/turkish";
@@ -543,6 +544,34 @@ describe("önerilen özelliği pazarda arama", () => {
     const { query: q, search } = query(["+21% to Chaos Resistance", "+60 to maximum Life"]);
     expect((q.stats[0] as { filters: unknown[] }).filters).toHaveLength(2);
     expect(search.filters.filter((f) => f.label.endsWith("to maximum Life"))).toHaveLength(1);
+  });
+
+  test("maliyet: yeni özellik şart, takılı item'ınkilerden en az N tanesi", () => {
+    const { search, own, max } = keepingSearch(wantedSearch(ring, ["+21% to Chaos Resistance"], 78, data, 10)!, 1);
+    expect([own, max]).toEqual([2, 2]);
+    const stats = (keep: number) => buildQuery({ ...search, keep }, "online").query.stats as Array<{ type: string; value?: unknown; filters: Array<{ id: string }> }>;
+    expect(stats(1)[0].filters.map((f) => f.id)).toEqual(["explicit.stat_2923486259"]);
+    expect(stats(1)[1]).toMatchObject({ type: "count", value: { min: 1 } });
+    expect(stats(1)[1].filters).toHaveLength(2);
+    expect(stats(0)).toHaveLength(1);
+  });
+
+  test("maliyet: yeterli ilan çıkan en sıkı arama seçilir", async () => {
+    const search = (totals: number[]) => async (keep: number) => ({ total: totals[keep] });
+    expect((await mostKept(5, search([900, 400, 60, 8, 1, 0])))?.keep).toBe(3);
+    expect((await mostKept(2, search([2, 1, 0])))?.keep).toBe(0);
+    expect(await mostKept(3, search([0, 0, 0, 0]))).toBeUndefined();
+    expect((await mostKept(0, search([5])))?.keep).toBe(0);
+  });
+
+  test("maliyet: ortanca fiyat ve bütçe", () => {
+    const rates = { divine: 1, exalted: 0.01 };
+    expect(medianPrice([{ amount: 1, currency: "exalted" }, { amount: 3, currency: "divine" }, { amount: 50, currency: "exalted" }, { amount: 1, currency: "?" }], rates)).toBe(0.5);
+    expect(medianPrice([], rates)).toBeUndefined();
+    const items = [{ cost: 5, loss: 0.3 }, { cost: 4, loss: 0.1 }, { cost: 2, loss: 0.15 }];
+    expect(cheapestCut(items, 11)).toEqual([]);
+    expect(cheapestCut(items, 7)).toEqual([1]);
+    expect(cheapestCut(items, 1)).toEqual([0, 1, 2]);
   });
 
   test("sitede olmayan özellik bildirilir", () => {

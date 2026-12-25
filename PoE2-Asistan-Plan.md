@@ -9,12 +9,13 @@
 **Sırada**
 1. 0.3.0 yayımlandı (24 Aralık 2026). Eski adresi arayan 0.1.0 ve 0.2.0 kendiliğinden güncellenemez, 0.3.0 bir kez elle kurulur. Program içinden güncelleme bir sonraki sürümde ilk kez gerçekten denenecek.
 2. Build sekmesindeki "En çok ne kazandırır?" listesinin ve önerileri birlikte uygulamanın, Türkçe patch notlarının ve üst çubuktaki tuş atamanın denenmesi (proje sahibi)
-3. 3. aşamanın sonraki adımı: maliyet hesabı
+3. 3. aşamada yazılanların tamamının oyunda denenmesi; ardından yeni sürüm ve 4. aşama kararı (proje sahibi)
 
 **3. aşama** (sürüyor)
 - [x] "En çok ne kazandırır?": yeni puanın yeri, pasif değişimi, support değişimi ve item özellikleri. Hedef: dengeli, hasar, dayanıklılık. Her öneri motorda baştan hesaplanır; direnci, niteliği, ruhu veya manası yetmeyen pasif ve support değişiklikleri elenir.
 - [x] Önerileri birlikte uygulama (25 Aralık 2026, henüz yayımlanmadı): kutucukla seçilenler PoB2'nin kendi işlevleriyle uygulanır, çıkan build baştan yüklenip hesaplanır. "Bu build'le devam et" programda o build'e geçer, "Kendi build'ime dön" geri alır. PoB2 kodu isteğe bağlıdır; PoB2 kurmak gerekmez.
 - [x] Item önerisinde "Pazarda ara" (25 Aralık 2026, henüz yayımlanmadı): o yuvanın item türünde yalnızca önerilen özelliği ve karakterin seviyesine uyan item'ları hemen arar. Takılı item'ın özellikleri işaretsiz listelenir, istenen eklenip yeniden aranır. PoB2'deki 1689 item özelliği satırının 1687'si sitede aranabiliyor.
+- [x] Maliyet hesabı (25 Aralık 2026, henüz yayımlanmadı): birlikte hesaplanan item'ların ve Lineage support'ların yaklaşık fiyatı ve toplamı. Yeni özelliği taşıyıp takılı item'ın olabildiğince çok özelliğini koruyan ilanlar aranır (en az 3 ilan çıkan en sıkı arama), fiyat en ucuz 10 ilanın ortancasıdır. Kur poe.ninja'dan gelir. Bütçe yazılırsa en az kayıpla neyin bırakılacağı motorda hesaplanır. İstek hakkının yarısı Ctrl+D'ye kalır.
 - Birlikte uygulamada yoldaki nitelik düğümlerine en iyi sonucu veren nitelik seçilir. Aynı yuvayı isteyen support'lardan ilki uygulanır, kalanlar "hesaba katılmadı" diye yazılır. Birkaç yuvaya uyan item özelliği listedeki ilk uygun yuvaya eklenir.
 - Düzeltildi: pasif değiştirme önerileri, iki dal birlikte sökülünce kopan başka pasifleri görmüyor ve kazancı fazla gösterebiliyordu (0.3.0'da var).
 - Proje sahibinin karakterinde denenen pasif önerileri, PoB2'nin kendi düğüm alma ve sökme işlevleriyle uygulanınca aynı DPS'i verdi. Dayanıklılık önerilene eşit veya biraz daha yüksek çıktı (yoldaki nitelik düğümleri hesaba katılmıyor).

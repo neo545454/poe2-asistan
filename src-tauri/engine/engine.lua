@@ -617,7 +617,7 @@ function apply.support(changes, skipped)
 	end
 end
 
-function apply.item(changes, skipped)
+function apply.item(changes, skipped, placed)
 	local tab, used = build.itemsTab, {}
 	for _, change in ipairs(changes) do
 		local done = false
@@ -629,6 +629,7 @@ function apply.item(changes, skipped)
 				tab:AddItem(changed, true)
 				slot:SetSelItemId(changed.id)
 				used[key], done = (used[key] or 0) + 1, true
+				placed[#placed + 1] = { number = change.number, slot = name }
 			end
 		end
 		if not done then skipped[#skipped + 1] = change.number end
@@ -641,13 +642,15 @@ function commands.apply(request)
 	local _, base = build.calcsTab:GetMiscCalculator()
 	local points = build.spec:CountAllocNodes()
 	local skipped, attributes, xml, after, used = setmetatable({}, { __jsontype = "array" }), nil, nil, nil, nil
+	-- Hangi item özelliğinin hangi yuvaya eklendiği; maliyet hesabı kullanır.
+	local placed = setmetatable({}, { __jsontype = "array" })
 	local ok, err = pcall(function()
 		local kinds = { passive = {}, support = {}, item = {} }
 		for number, change in ipairs(request.changes) do
 			change.number = number
 			table.insert(kinds[change.kind], change)
 		end
-		apply.item(kinds.item, skipped)
+		apply.item(kinds.item, skipped, placed)
 		apply.support(kinds.support, skipped)
 		local finish = apply.passive(kinds.passive, skipped, request.goal, base)
 		attributes = finish and finish()
@@ -664,7 +667,7 @@ function commands.apply(request)
 	if not ok then error(err, 0) end
 	table.sort(skipped)
 	local result = compared(base, after)
-	result.skipped, result.attributes, result.points = skipped, attributes, used - points
+	result.skipped, result.placed, result.attributes, result.points = skipped, placed, attributes, used - points
 	result.problems = problems(after, base)
 	result.code = encode(deflate(xml)):gsub("+", "-"):gsub("/", "_")
 	return result
