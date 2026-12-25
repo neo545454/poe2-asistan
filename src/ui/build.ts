@@ -1,4 +1,4 @@
-import { type Character, type Settings, type Summary, api } from "../api";
+import { type Character, type Settings, type Summary, type Wanted, api } from "../api";
 import { formatStat, slotName, statName } from "../core/stats";
 import { t } from "../i18n";
 import { buildError } from "./compare";
@@ -15,7 +15,7 @@ const SHOWN: Array<[keyof Summary, label: string, format: string]> = [
 /** Sekmeler arasında gezinince karakter yeniden hesaplanmaz. */
 let character: Character | null | undefined;
 
-export async function showBuild(root: HTMLElement, settings: Settings) {
+export async function showBuild(root: HTMLElement, settings: Settings, find: (wanted: Wanted) => void) {
   const view = h("div", {});
   root.replaceChildren(view);
   const status = h("p", { className: "message", role: "status" });
@@ -43,7 +43,7 @@ export async function showBuild(root: HTMLElement, settings: Settings) {
   };
 
   const draw = () => view.replaceChildren(
-    ...(character ? [summary(character, work), showImprovements(character, work), h("details", { className: "renew" }, h("summary", {}, t("buildChange")), form())] : [form()]),
+    ...(character ? [summary(character, work), showImprovements(character, work, find), h("details", { className: "renew" }, h("summary", {}, t("buildChange")), form())] : [form()]),
     status, h("p", { className: "note" }, t("buildCredit")));
 
   if (character !== undefined) return draw();

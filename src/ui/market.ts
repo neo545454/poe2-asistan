@@ -1,9 +1,11 @@
-import { type ExchangeResult, type Listing, type Settings, type TradeError, api } from "../api";
+import { type ExchangeResult, type Listing, type Settings, type TradeError, type Wanted, api } from "../api";
 import { type GameData, loadData, loadDescriptions } from "../core/data";
 import { type Item, type Mod, parseItem } from "../core/parser";
 import { type Filter, type Search, buildExchange, buildQuery, createSearch, resultUrl, siteUrl } from "../core/query";
 import { toTurkish } from "../core/turkish";
 import { type Key, both, language, t } from "../i18n";
+import { slotName } from "../core/stats";
+import { wantedSearch } from "../core/wanted";
 import { type Choice, findStats, statChoices, toFilter } from "../core/stat-search";
 import { showComparison } from "./compare";
 import { h } from "./dom";
@@ -24,7 +26,44 @@ export async function showMarket(root: HTMLElement, text: string, settings: Sett
     draw();
     return draw;
   }
-  const search = createSearch(item, settings.range_percent);
+  const { draw, focus } = openMarket(root, item, createSearch(item, settings.range_percent), data, settings, () => [header(item)], text);
+  focus();
+  return draw;
+}
+
+/** "En çok ne kazandırır?" listesindeki item özelliğini arar. Düğmeye basmak aramanın kendisidir, istek hemen gider. */
+export async function showWanted(root: HTMLElement, wanted: Wanted, settings: Settings, buttons: () => HTMLElement[]): Promise<() => void> {
+  const [data] = await Promise.all([loadData(), loadDescriptions()]);
+  let draw = () => {};
+  const open = (slot: string) => {
+    const found = wantedSearch(wanted.equipped[slot] ?? "", wanted.lines, wanted.level, data, settings.range_percent);
+    const top = () => {
+      const select = h("select", { ariaLabel: t("slotChoice"), onchange: () => open(select.value) }, ...wanted.slots.map((s) => h("option", { value: s }, slotName(s))));
+      select.value = slot;
+      return [
+        h("p", { className: "actions-inline" }, ...buttons()),
+        h("header", { className: "item wanted" },
+          wanted.slots.length > 1 ? h("p", {}, `${t("slotChoice")}: `, select) : h("p", {}, t("wantedFor", { s: slotName(slot) })),
+          ...wanted.lines.map((line) => h("h1", {}, ...inLanguage(toTurkish(line), line)))),
+        !!found?.missing.length && message(t("wantedMissing", { g: found.missing.join(", ") })),
+        h("p", { className: "note" }, t("wantedHint")),
+      ];
+    };
+    // Aranacak özellik yoksa istek gönderilmez; aksi hâlde o türdeki bütün item'lar gelir.
+    if (!found || found.missing.length === wanted.lines.length) {
+      draw = () => root.replaceChildren(...top().filter((x) => x !== false));
+      return draw();
+    }
+    const market = openMarket(root, found.item, found.search, data, settings, top);
+    draw = market.draw;
+    void market.run();
+  };
+  open(wanted.slots[0]);
+  return () => draw();
+}
+
+/** `compare` verilirse item'ın karaktere etkisi de gösterilir. */
+function openMarket(root: HTMLElement, item: Item, search: Search, data: GameData, settings: Settings, top: () => Array<HTMLElement | false>, compare?: string) {
   const results = h("section", { className: "results", ariaLive: "polite" });
   const currency = !!item.tag && !item.isGem;
   const button = h("button", { className: "primary", onclick: () => run() }, t("search"));
@@ -71,14 +110,14 @@ export async function showMarket(root: HTMLElement, text: string, settings: Sett
   }
 
   const comparison = h("section", { className: "comparison", hidden: true });
-  const drawComparison = currency || item.isGem ? () => {} : showComparison(comparison, text, item.name, item.mods.map((m) => m.text));
+  const drawComparison = !compare || currency || item.isGem ? () => {} : showComparison(comparison, compare, item.name, item.mods.map((m) => m.text));
 
   const draw = () => {
     drawComparison();
     if (!button.disabled) button.textContent = t("search");
     site.textContent = t("openSite");
     root.replaceChildren(
-      header(item),
+      ...top().filter((x) => x !== false),
       comparison,
       h("p", { className: "note league" }, leagueText(settings)),
       currency ? "" : filters(search, item, data),
@@ -87,8 +126,7 @@ export async function showMarket(root: HTMLElement, text: string, settings: Sett
     );
   };
   draw();
-  button.focus();
-  return draw;
+  return { draw, run, focus: () => button.focus() };
 }
 
 /** Sonuç yoksa sebebi çoğunlukla bütün işaretlilerin birden aranmasıdır; tek tıkla gevşetilir. */

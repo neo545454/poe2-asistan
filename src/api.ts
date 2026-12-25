@@ -94,11 +94,14 @@ export interface PassiveChange extends Suggestion {
 }
 export interface SupportChange extends Suggestion { gem: string; about?: string; replaced?: string; lineage?: true }
 export interface ItemChange extends Suggestion { slots: string[]; affix: "Prefix" | "Suffix"; lines: string[] }
+/** Önerilen özelliğin pazarda aranması: hangi yuvalar için, hangi satırlar */
+export interface Wanted { lines: string[]; slots: string[]; equipped: Record<string, string>; level: number }
 export interface Improvements {
   passives: { points: PassiveChange[]; swaps: PassiveChange[] };
   /** kept: katkısı ölçülemediği için değiştirilmeyen support'lar */
   supports: { supports: SupportChange[]; kept?: string[] };
-  items: { items: ItemChange[] };
+  /** equipped: önerilen yuvalardaki item'ların oyundaki gibi metni */
+  items: { items: ItemChange[]; equipped: Record<string, string> };
 }
 export interface PatchPage { title: string; content: string }
 export interface PatchNotes { pages: PatchPage[]; offline: boolean }

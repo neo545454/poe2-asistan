@@ -1,12 +1,12 @@
 import { listen } from "@tauri-apps/api/event";
-import { type PopupContent, type RewardPrices, type Settings, api } from "./api";
+import { type PopupContent, type RewardPrices, type Settings, type Wanted, api } from "./api";
 import type { Area } from "./core/card";
 import { loadData, loadDescriptions } from "./core/data";
 import { type Key, setLanguage, t } from "./i18n";
 import "./style.css";
 import { h } from "./ui/dom";
 import { showBuild } from "./ui/build";
-import { showMarket, updateLeague } from "./ui/market";
+import { showMarket, showWanted, updateLeague } from "./ui/market";
 import { refreshLeagues, showSettings } from "./ui/settings";
 import { hotkeyButton } from "./ui/hotkey";
 import { languageSwitch } from "./ui/language";
@@ -122,8 +122,33 @@ async function startMain() {
     },
   });
 
+  // Build sekmesindeki öneriden açılan arama; kapatılana kadar Pazar sekmesinde durur.
+  let wanted: HTMLElement | undefined;
+  let drawWanted = () => {};
+  const find = async (what: Wanted) => {
+    const place = content.scrollTop;
+    const root = (wanted = h("div", {}));
+    drawWanted = () => {};
+    const leave = (next: Tab) => {
+      wanted = undefined;
+      tab = next;
+      draw();
+    };
+    tab = "market";
+    draw();
+    content.scrollTop = 0;
+    const redrawWanted = await showWanted(root, what, settings, () => [
+      h("button", { type: "button", onclick: () => { leave("build"); content.scrollTop = place; } }, t("backToList")),
+      h("button", { type: "button", onclick: () => leave("market") }, t("pasteInstead"))]);
+    if (wanted === root) drawWanted = redrawWanted;
+  };
+
   const views: Record<Tab, () => void> = {
     market() {
+      if (wanted) {
+        drawWanted();
+        return content.replaceChildren(wanted);
+      }
       input.placeholder = input.ariaLabel = t("pastePlaceholder");
       redraw();
       content.replaceChildren(
@@ -131,7 +156,7 @@ async function startMain() {
         h("p", { className: "note" }, t("hotkeyHint", { p: settings.price_hotkey, t: settings.translate_hotkey, a: settings.app_hotkey })),
         input, result);
     },
-    build: () => showBuild(content, settings),
+    build: () => showBuild(content, settings, find),
     patches: () => showPatches(content, () => draw()),
     settings: () => showSettings(content, settings),
   };

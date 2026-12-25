@@ -13,6 +13,7 @@ import { parsePatch } from "../src/core/patch";
 import { addPatchLines, patchTurkish } from "../src/core/patch-tr";
 import patchLines from "../public/data/patch-tr.json";
 import { findStats, statChoices, toFilter } from "../src/core/stat-search";
+import { wantedSearch } from "../src/core/wanted";
 import { type GemName, type ScreenLine, cardFromScreen } from "../src/core/screen";
 import { addDescriptions, addGemLines, toTurkish, translateLine, translateLines, translateStat } from "../src/core/turkish";
 
@@ -519,5 +520,32 @@ describe("ödül fiyatları", () => {
     expect(rewardText({ ...row, amount: null }, "tr")).toBe("tanesi 17,9 ex");
     expect(rewardText({ ...row, exalted: null, divine: null }, "tr")).toBe("fiyat yok");
     expect(rewardText({ ...row, exalted: null, divine: null, pending: true }, "tr")).toBe("aranıyor…");
+  });
+});
+
+describe("önerilen özelliği pazarda arama", () => {
+  const ring = "Item Class: Ring\nRarity: Rare\nBrood Loop\nRuby Ring\n--------\n+25% to Fire Resistance (implicit)\n+40 to maximum Life\n+12% to Cold Resistance\n--------\nCorrupted";
+  const query = (lines: string[], text = ring) => {
+    const found = wantedSearch(text, lines, 78, data, 10)!;
+    return { ...found, query: buildQuery(found.search, "online").query };
+  };
+
+  test("yalnızca istenen özellik ve seviye aranır, takılı item'ınkiler işaretsiz durur", () => {
+    const { query: q, search, missing } = query(["+21% to Chaos Resistance"]);
+    expect(missing).toEqual([]);
+    expect(q.stats).toEqual([{ type: "and", filters: [{ id: "explicit.stat_2923486259", value: { min: 18 } }] }]);
+    expect(q.filters).toMatchObject({ type_filters: { filters: { category: { option: "accessory.ring" }, rarity: { option: "nonunique" } } }, req_filters: { filters: { lvl: { max: 78 } } } });
+    expect(q).not.toHaveProperty("type");
+    expect(search.filters.filter((f) => !f.on).map((f) => f.label)).toContain("+40 to maximum Life");
+  });
+
+  test("iki satırlık özelliğin ikisi de aranır, takılı item'daki eşi tekrarlanmaz", () => {
+    const { query: q, search } = query(["+21% to Chaos Resistance", "+60 to maximum Life"]);
+    expect((q.stats[0] as { filters: unknown[] }).filters).toHaveLength(2);
+    expect(search.filters.filter((f) => f.label.endsWith("to maximum Life"))).toHaveLength(1);
+  });
+
+  test("sitede olmayan özellik bildirilir", () => {
+    expect(query(["Turns into a frog"]).missing).toEqual(["Turns into a frog"]);
   });
 });

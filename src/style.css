@@ -176,6 +176,8 @@ main .message { margin-top: 8px; }
 .choice > details { flex: 1; min-width: 0; }
 /* Çubuk, liste boyunca pencerenin altında görünür kalsın. */
 .bar { display: contents; }
+.what .link { font-size: 13px; }
+.wanted select { padding: 2px 6px; color: var(--text); }
 .improve .actions { align-items: center; }
 .improve .actions .primary { flex: none; }
 .improve .actions .count { flex: 1; }

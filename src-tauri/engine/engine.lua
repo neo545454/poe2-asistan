@@ -453,9 +453,45 @@ function improve.supports(calc, base, score)
 	return { supports = best(result), kept = setmetatable(kept, { __jsontype = "array" }) }
 end
 
+-- Takılı item'ın oyunun kopyaladığı biçimdeki metni; pazar araması bundan kurulur.
+local function item_text(item)
+	local head = { "Item Class: " .. (item.type or ""), "Rarity: Rare", plain(item.title or item.name), item.baseName }
+	local values, mods = {}, {}
+	local function value(label, amount, unit) if amount and amount > 0 then values[#values + 1] = label .. ": " .. amount .. (unit or "") end end
+	value("Quality", item.quality, "%")
+	local armour, weapon = item.armourData, item.weaponData and item.weaponData[1]
+	if armour then
+		value("Armour", armour.Armour)
+		value("Evasion Rating", armour.Evasion)
+		value("Energy Shield", armour.EnergyShield)
+		value("Runic Ward", armour.Ward)
+	end
+	if weapon then
+		for _, kind in ipairs({ "Physical", "Fire", "Cold", "Lightning", "Chaos" }) do
+			local low, high = weapon[kind .. "Min"] or 0, weapon[kind .. "Max"] or 0
+			if high > 0 then values[#values + 1] = string.format("%s Damage: %d-%d", kind, low, high) end
+		end
+		value("Critical Hit Chance", weapon.CritChance, "%")
+		value("Attacks per Second", weapon.AttackRate)
+	end
+	value("Spirit", item.spiritValue)
+	for _, part in ipairs({ { item.enchantModLines, "enchant" }, { item.runeModLines, "rune" }, { item.implicitModLines, "implicit" }, { item.explicitModLines } }) do
+		for _, line in ipairs(part[1] or {}) do
+			local text = itemLib.formatModLine(line, false, true)
+			local kind = part[2] or line.fractured and "fractured" or line.desecrated and "desecrated" or line.crafted and "crafted"
+			if text and not line.disabled then for one in plain(text):gmatch("[^\n]+") do mods[#mods + 1] = one .. (kind and " (" .. kind .. ")" or "") end end
+		end
+	end
+	local sections = { table.concat(head, "\n") }
+	if values[1] then sections[#sections + 1] = table.concat(values, "\n") end
+	if mods[1] then sections[#sections + 1] = table.concat(mods, "\n") end
+	if item.corrupted then sections[#sections + 1] = "Corrupted" end
+	return table.concat(sections, "\n--------\n")
+end
+
 -- Takılı her rare item'a, o item türünde çıkabilen ve üstünde olmayan özellikler tek tek eklenir.
 function improve.items(calc, base, score)
-	local rows = {}
+	local rows, equipped = {}, setmetatable({}, { __jsontype = "object" })
 	local function shape(line) return (plain(line):gsub("%([%d%.%-]+%)", "#"):gsub("%d+%.?%d*", "#"):gsub("[+%-]", ""):lower()) end
 	for _, slot in ipairs(build.itemsTab.orderedSlots) do
 		local item = build.itemsTab.items[slot.selItemId]
@@ -470,6 +506,7 @@ function improve.items(calc, base, score)
 				end
 			end
 			local raw = item:BuildRaw()
+			equipped[slot.slotName] = item_text(item)
 			local found = {}
 			for group, tier in pairs(tiers) do
 				local lines, known = {}, false
@@ -503,7 +540,7 @@ function improve.items(calc, base, score)
 	end
 	local result = {}
 	for _, entry in pairs(rows) do result[#result + 1] = entry end
-	return { items = best(result, 12) }
+	return { items = best(result, 12), equipped = equipped }
 end
 
 function commands.improve(request)

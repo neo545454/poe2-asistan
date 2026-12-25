@@ -1,4 +1,4 @@
-import { type Applied, type Character, type Goal, type Improvements, type ItemChange, type PassiveChange, type PassiveNode, type SupportChange, api } from "../api";
+import { type Applied, type Character, type Goal, type Improvements, type ItemChange, type PassiveChange, type PassiveNode, type SupportChange, type Wanted, api } from "../api";
 import { loadDescriptions } from "../core/data";
 import { dps, slotName } from "../core/stats";
 import { toTurkish } from "../core/turkish";
@@ -60,7 +60,7 @@ async function combine(mine: Run) {
 }
 
 /** Karakteri en çok güçlendirecek değişiklikler. Düğmeye basılınca hesaplanır, bölümler bittikçe görünür. */
-export function showImprovements(character: Character, work: Work): HTMLElement {
+export function showImprovements(character: Character, work: Work, find: (wanted: Wanted) => void): HTMLElement {
   const root = h("section", { className: "improve" });
   if (run?.character !== character) run = undefined;
   const bar = h("div", { className: "bar" });
@@ -81,7 +81,7 @@ export function showImprovements(character: Character, work: Work): HTMLElement 
       h("p", { className: "note" }, t(run ? "improveAlone" : "improveHint")),
       h("div", { className: "actions-inline" }, h("label", {}, `${t("goal")}: `, select),
         h("button", { type: "button", className: "primary", disabled: !!run?.busy, onclick: () => void start(character) }, t(run ? "improveAgain" : "improveRun"))),
-      ...(run ? sections(run.found) : []),
+      ...(run ? sections(run.found, (change) => find({ lines: change.lines, slots: change.slots, equipped: run?.found.items?.equipped ?? {}, level: character.level })) : []),
       bar,
       h("p", { className: "message", role: "status" }, run?.busy ? t("improving") : run?.error ? buildError(run.error) : ""));
     drawBar();
@@ -135,11 +135,11 @@ function combined(result: Applied, names: string[], work: Work) {
     code);
 }
 
-function sections({ passives, supports, items }: Partial<Improvements>): HTMLElement[] {
+function sections({ passives, supports, items }: Partial<Improvements>, find: (change: ItemChange) => void): HTMLElement[] {
   return [
     ...(passives ? [section("impPoints", "impPointsHint", passives.points.map(passive)), section("impSwaps", "impSwapsHint", passives.swaps.map(passive))] : []),
     ...(supports ? [section("impSupports", undefined, supports.supports.map(support), supports.kept?.length ? t("kept", { g: supports.kept.join(", ") }) : undefined)] : []),
-    ...(items ? [section("impItems", "impItemsHint", items.items.map(item))] : []),
+    ...(items ? [section("impItems", "impItemsHint", items.items.map((change) => item(change, find)))] : []),
   ];
 }
 
@@ -172,5 +172,6 @@ const support = (change: SupportChange) => row(change, change.gem,
   [h("strong", {}, change.gem), h("small", {}, change.replaced ? t("insteadOf", { g: change.replaced }) : t("emptySocket")), !!change.lineage && h("span", { className: "badge" }, t("lineage"))],
   !!change.about && h("p", { className: "sub" }, ...line(change.about)));
 
-const item = (change: ItemChange) => row(change, change.lines.join(" / "),
-  [h("strong", {}, ...change.lines.flatMap((text) => [h("span", {}, ...line(text))])), h("small", {}, `${change.slots.map(slotName).join(", ")} · ${change.affix}`)]);
+const item = (change: ItemChange, find: (change: ItemChange) => void) => row(change, change.lines.join(" / "),
+  [h("strong", {}, ...change.lines.flatMap((text) => [h("span", {}, ...line(text))])), h("small", {}, `${change.slots.map(slotName).join(", ")} · ${change.affix}`),
+    h("button", { type: "button", className: "link", onclick: () => find(change) }, t("findOnMarket"))]);
