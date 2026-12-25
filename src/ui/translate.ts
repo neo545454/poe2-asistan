@@ -1,15 +1,22 @@
 import { type Card, type Row, cardFromText } from "../core/card";
 import { gemNames, gemTexts, mapContents, passives } from "../core/data";
 import { mapFromScreen, passiveFromScreen } from "../core/passive";
-import { type ScreenLine, cardFromScreen } from "../core/screen";
+import { type ScreenLine, cardFromScreen, linesNearCursor } from "../core/screen";
 import { language, t } from "../i18n";
 import { h } from "./dom";
 import { inLanguage } from "./language";
 
 /** Metin oyundan alınamadıysa ekrandan okunan satırlar kullanılır. Tanınan bir şey yoksa undefined döner. */
-export function readCard(text: string | null, screen: ScreenLine[] | null): Card | undefined {
+export function readCard(text: string | null, screens: ScreenLine[][], cursor: [x: number, y: number]): Card | undefined {
   if (text) return cardFromText(text, gemNames);
-  return screen ? passiveFromScreen(screen, passives) ?? mapFromScreen(screen, mapContents) ?? cardFromScreen(screen, gemNames, gemTexts) : undefined;
+  const first = (find: (screen: ScreenLine[]) => Card | undefined) => {
+    for (const screen of screens) {
+      const card = find(screen);
+      if (card) return card;
+    }
+  };
+  return first((s) => passiveFromScreen(s, passives) ?? mapFromScreen(s, mapContents) ?? cardFromScreen(s, gemNames, gemTexts))
+    ?? first((s) => linesNearCursor(s, cursor));
 }
 
 export function showCard(root: HTMLElement, card: Card) {

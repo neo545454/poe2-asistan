@@ -1,14 +1,14 @@
 # PoE2 Asistan: Proje Planı
 
-**Tarih:** 22 Aralık 2026 (güncelleme: 25 Aralık 2026)
-**Durum:** 1. aşama (0.1.0) ve 2. aşama (0.2.0) bitti. 3. aşama sürüyor. Son yayımlanan sürüm: 0.4.2 (25 Aralık 2026). Ayrıntı: [Nerede kaldık](#nerede-kaldık)
+**Tarih:** 22 Aralık 2026 (güncelleme: 26 Aralık 2026)
+**Durum:** 1. aşama (0.1.0) ve 2. aşama (0.2.0) bitti. 3. aşama sürüyor. Son yayımlanan sürüm: 0.4.3 (26 Aralık 2026). Ayrıntı: [Nerede kaldık](#nerede-kaldık)
 **Ad:** "PoE2 Asistan" geçici isim.
 
 ## Nerede kaldık
 
 **Sırada**
-1. 0.4.2 yayımlandı (25 Aralık 2026). Program içinden güncelleme 0.3.0'dan 0.4.0'a geçişte çalıştı; pencerenin güncellemeden sonra kendiliğinden açılması 0.4.2'ye geçişte görülecek. Eski adresi arayan 0.1.0 ve 0.2.0 kendiliğinden güncellenemez, yeni sürüm bir kez elle kurulur.
-2. 0.4.2'nin oyunda denenmesi (proje sahibi): önerileri birlikte uygulama, "Pazarda ara", maliyet hesabı (sürerken Ctrl+D beklemeden çalışıyor mu, Lineage support fiyatı geliyor mu), Türkçe patch notları, üst çubuktaki tuş atama, "Karakterimi güncelle" (PoB2 açılıyor mu, kayıttan sonra karakter yenileniyor mu), pasif ağacından seçim, omen, waystone, tablet ve Atlas simgelerinde Ctrl+T. Kurulu program açıkken deneme sürümü açılmaz; önce o kapatılır
+1. 0.4.3 yayımlandı (26 Aralık 2026). Program içinden güncelleme 0.3.0'dan 0.4.0'a geçişte çalıştı; pencerenin güncellemeden sonra kendiliğinden açılması 0.4.3'e geçişte görülecek. Eski adresi arayan 0.1.0 ve 0.2.0 kendiliğinden güncellenemez, yeni sürüm bir kez elle kurulur.
+2. 0.4.3'ün oyunda denenmesi (proje sahibi): önerileri birlikte uygulama, "Pazarda ara", maliyet hesabı (sürerken Ctrl+D beklemeden çalışıyor mu, Lineage support fiyatı geliyor mu), Türkçe patch notları, üst çubuktaki tuş atama, "Karakterimi güncelle" (PoB2 açılıyor mu, kayıttan sonra karakter yenileniyor mu), pasif ağacından seçim, omen, waystone, tablet ve Atlas simgelerinde Ctrl+T. Kurulu program açıkken deneme sürümü açılmaz; önce o kapatılır
 3. 3. aşamanın kalanı: internetteki güncel build'leri toplayıp geliştirme (önce otomatik okumaya izin veren kaynaklar belirlenecek), en iyi 3 build'in karşılaştırılması, item'larda "şart / iyi olur / fark etmez" tablosu
 
 **3. aşama** (sürüyor)
@@ -41,6 +41,7 @@
 **Yazıldı, oyunda henüz doğrulanmadı**
 - Önerileri birlikte uygulama, "Pazarda ara" ve maliyet hesabı. Geliştirme sırasında gerçek motor ve gerçek trade sitesiyle denendi: 5 yuvanın fiyatı bulundu. Bütçe önerisi yalnızca sahte ilanlarla denendi.
 - "Karakterimi güncelle": arayüzü gerçek motor ve taklit kayıtla, PoB2'nin kurulu olduğu yerin bulunması proje sahibinin bilgisayarında denendi. PoB2'nin açılması ve öne gelmesi denenmedi.
+- Ctrl+T'nin genişletilmesi (26 Aralık 2026, 0.4.3): ekran iki boyda okunur, Atlas ağacı (184 farklı düğüm) ve gem olmayan yetenekler (yükseliş, item; 316 açıklama) eklendi, tanınmayan kartta farenin yakınındaki satırlar çevrilir. Projectile Damage pasifi ve Cadigan's Masterwork, proje sahibinin görüntülerinde tanındı. Kalan: Alt ile açılan terim açıklamaları.
 - Omen, para birimi, waystone, tablet ve Atlas simgelerinde Ctrl+T. Mirage of Riches kartı, proje sahibinin ekran görüntüsünde programın okuyucusuyla tanındı.
 - Kısa açıklamalarda çıkan gereksiz kaydırma çubuğunun gitmesi
 - Pencerenin oyunun kartına bitişik açılması

@@ -39,8 +39,10 @@ struct PopupContent {
     mode: &'static str,
     /// Oyundan metin alınamadıysa boştur.
     text: Option<String>,
-    /// Oyunun metin vermediği yerlerde (yetenek paneli) ekrandan okunan satırlar.
-    screen: Option<Vec<league::Line>>,
+    /// Oyunun metin vermediği yerlerde (yetenek paneli, pasif ağacı) ekrandan okunan satırlar: büyütülmüş ve asıl boydaki okuma.
+    screens: Vec<Vec<league::Line>>,
+    /// Farenin yeri, oyun ekranının oranı olarak (0–1).
+    cursor: [f32; 2],
 }
 
 /// Açık pencerenin yeri. İçerik çizilip boyu bildirilene kadar `placed` yanlıştır.
@@ -385,8 +387,13 @@ fn open_popup(handle: AppHandle, mode: &'static str) {
         view.scale *= app.settings.lock().unwrap().popup_scale();
         // Kopyalama tuşları kartı değiştirmeden önce alınır; okuma, oyundan metin beklenirken sürer.
         let (send, lines) = std::sync::mpsc::channel();
-        if let Some(shot) = league::capture(view.rect) {
+        let (send_large, large) = std::sync::mpsc::channel();
+        if let Some(shot) = league::capture(view.rect).map(Arc::new) {
             let handle = handle.clone();
+            if mode == "translate" {
+                let shot = shot.clone();
+                std::thread::spawn(move || send_large.send(league::read_large(&shot).unwrap_or_default()));
+            }
             std::thread::spawn(move || {
                 let Ok(lines) = league::read(&shot) else { return };
                 let _ = send.send(lines.clone());
@@ -400,8 +407,14 @@ fn open_popup(handle: AppHandle, mode: &'static str) {
         let limit = if text.is_some() { 400 } else { 3000 };
         let lines = lines.recv_timeout(Duration::from_millis(limit)).ok();
         let tip = text.as_ref().zip(lines.as_ref()).and_then(|(text, lines)| league::find_tip(lines, text, view.rect));
-        let screen = if text.is_none() && mode == "translate" { lines } else { None };
-        let content = PopupContent { mode, text, screen };
+        let screens = if text.is_none() && mode == "translate" {
+            let large = large.recv_timeout(Duration::from_millis(3000)).ok();
+            large.into_iter().chain(lines).filter(|lines| !lines.is_empty()).collect()
+        } else {
+            Vec::new()
+        };
+        let cursor = [(view.cursor.0 - view.rect.x) as f32 / view.rect.w as f32, (view.cursor.1 - view.rect.y) as f32 / view.rect.h as f32];
+        let content = PopupContent { mode, text, screens, cursor };
         *app.popup.lock().unwrap() = Some(content.clone());
         if let Some(window) = handle.get_webview_window("popup") {
             // Farklı ölçekli monitöre geçişte boyut değiştiği için pencere önce oyunun monitörüne alınır.

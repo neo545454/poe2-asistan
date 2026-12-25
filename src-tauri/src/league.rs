@@ -59,6 +59,45 @@ pub fn capture(area: Rect) -> Option<Shot> {
     ok.then_some(Shot { w: area.w, h: area.h, bgra })
 }
 
+/// Küçük yazının kelimeleri olduğu boyda atlanabilir. Ekranı bu yüksekliğe büyütmek onları okutur; büyük başlıklar ise asıl boyda daha iyi okunur.
+const LARGE: f32 = 2880.0;
+
+/// Ekranı büyütüp okur. Ekran zaten bu kadar büyükse boş döner.
+pub fn read_large(shot: &Shot) -> Result<Vec<Line>> {
+    let most = OcrEngine::MaxImageDimension()? as f32;
+    let scale = (LARGE / shot.h as f32).min(3.0).min(most / shot.w.max(shot.h) as f32);
+    if scale < 1.2 {
+        return Ok(Vec::new());
+    }
+    read(&enlarge(shot, scale))
+}
+
+/// Pikselleri komşularıyla karıştırarak (iki yönlü doğrusal) büyütür.
+fn enlarge(shot: &Shot, scale: f32) -> Shot {
+    let (w, h) = ((shot.w as f32 * scale) as usize, (shot.h as f32 * scale) as usize);
+    // Hedefteki her konum için soldaki kaynak piksel, sağdaki kaynak piksel ve sağdakinin payı (0–256)
+    let steps = |to: usize, from: usize| -> Vec<(usize, usize, u32)> {
+        (0..to)
+            .map(|i| {
+                let at = ((i as f32 + 0.5) / scale - 0.5).clamp(0.0, (from - 1) as f32);
+                (at as usize, (at as usize + 1).min(from - 1), (at.fract() * 256.0) as u32)
+            })
+            .collect()
+    };
+    let (columns, stride) = (steps(w, shot.w as usize), shot.w as usize * 4);
+    let mut bgra = vec![255u8; w * h * 4];
+    for (out, (top, bottom, down)) in bgra.chunks_exact_mut(w * 4).zip(steps(h, shot.h as usize)) {
+        let (top, bottom) = (&shot.bgra[top * stride..][..stride], &shot.bgra[bottom * stride..][..stride]);
+        for (pixel, &(left, right, across)) in out.chunks_exact_mut(4).zip(&columns) {
+            for c in 0..3 {
+                let mix = |row: &[u8]| row[left * 4 + c] as u32 * (256 - across) + row[right * 4 + c] as u32 * across;
+                pixel[c] = ((mix(top) * (256 - down) + mix(bottom) * down) >> 16) as u8;
+            }
+        }
+    }
+    Shot { w: w as i32, h: h as i32, bgra }
+}
+
 pub fn read(shot: &Shot) -> Result<Vec<Line>> {
     let engine = OcrEngine::TryCreateFromLanguage(&Language::CreateLanguage(&HSTRING::from("en-US"))?)
         .or_else(|_| OcrEngine::TryCreateFromUserProfileLanguages())?;
@@ -229,6 +268,26 @@ mod tests {
         assert!((1940..1997).contains(&tip.x) && (2355..2410).contains(&(tip.x + tip.w)), "{tip:?}");
         assert!((380..432).contains(&tip.y), "{tip:?}");
         assert!(find_tip(&lines[3..], text, game).is_none());
+    }
+
+    #[test]
+    fn enlarges_a_shot() {
+        let shot = Shot { w: 2, h: 1, bgra: vec![0, 0, 0, 255, 200, 100, 40, 255] };
+        let large = enlarge(&shot, 2.0);
+        assert_eq!((large.w, large.h, large.bgra.len()), (4, 2, 32));
+        assert_eq!(large.bgra[..16], [0, 0, 0, 255, 50, 25, 10, 255, 150, 75, 30, 255, 200, 100, 40, 255]);
+    }
+
+    /// Kaydedilmiş ham BGRA ekranı iki boyda okuyup satırları JSON yazar: SHOT=dosya SHOT_SIZE=2560x1440 OUT=dosya cargo test --release reads_two_sizes -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn reads_two_sizes() {
+        let (w, h) = std::env::var("SHOT_SIZE").unwrap().split_once('x').map(|(w, h)| (w.parse().unwrap(), h.parse().unwrap())).unwrap();
+        let shot = Shot { w, h, bgra: std::fs::read(std::env::var("SHOT").unwrap()).unwrap() };
+        let start = std::time::Instant::now();
+        let large = read_large(&shot).unwrap();
+        println!("büyütülmüş okuma {:?}", start.elapsed());
+        std::fs::write(std::env::var("OUT").unwrap(), serde_json::to_string(&[large, read(&shot).unwrap()]).unwrap()).unwrap();
     }
 
     /// Oyunun çözünürlüğünde, küçük ve soluk yazıyla gerçek OCR.

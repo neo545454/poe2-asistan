@@ -22,6 +22,17 @@ function within(key: string, text: string): number {
   return Math.min(...row);
 }
 
+/** Satırları okuma sırasına koyar. OCR'ın böldüğü bir satırın parçaları aynı yükseklikte değil, birkaç piksel farklı olabilir. */
+function inOrder(lines: Read[]): Read[] {
+  const rows: Read[][] = [];
+  for (const line of [...lines].sort((a, b) => a.y - b.y)) {
+    const row = rows[rows.length - 1];
+    if (row && line.y - row[0].y < Math.min(line.height, row[0].height) * 0.5) row.push(line);
+    else rows.push([line]);
+  }
+  return rows.flatMap((row) => row.sort((a, b) => a.left - b.left));
+}
+
 const numbers = (text: string): string[] => text.match(/\d+(?:\.\d+)?/g) ?? [];
 
 /**
@@ -29,7 +40,7 @@ const numbers = (text: string): string[] => text.match(/\d+(?:\.\d+)?/g) ?? [];
  * Düğüm, adı ve altındaki özellikleri birlikte tutarsa tanınır. Aynı adlı düğümler özelliklerinden ve sayılarından ayrılır.
  */
 export function passiveFromScreen(lines: ScreenLine[], passives: Passive[]): Card | undefined {
-  const sorted: Read[] = lines.map((l) => ({ ...l, shape: shape(l.text), right: 2 * l.x - l.left })).filter((l) => l.shape).sort((a, b) => a.y - b.y || a.left - b.left);
+  const sorted = inOrder(lines.map((l) => ({ ...l, shape: shape(l.text), right: 2 * l.x - l.left })).filter((l) => l.shape));
   const titles = new Map<string, Read[]>();
   let best: { score: number; passive: Passive; title: Read; body: Read[]; stats: string } | undefined;
 

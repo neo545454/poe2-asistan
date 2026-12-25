@@ -136,3 +136,41 @@ export function cardFromScreen(lines: ScreenLine[], names: GemName[], texts: Arr
     ].filter((s) => s.length),
   };
 }
+
+/** Tanınmayan kartta, farenin yakınındaki satırlardan çevrilebilenleri gösterir; aralarındaki çevrilemeyen satır İngilizce kalır. */
+export function linesNearCursor(lines: ScreenLine[], [x, y]: [x: number, y: number]): Card | undefined {
+  const right = (l: ScreenLine) => 2 * l.x - l.left;
+  const outside = (from: number, to: number, at: number) => Math.max(from - at, at - to, 0);
+  const rest = lines.filter((l) => /[a-z]{3}/i.test(l.text)).sort((a, b) => a.y - b.y);
+  let best: { score: number; card: Card } | undefined;
+  while (rest.length) {
+    // Kartın satırları ortalı ya da soldan hizalıdır.
+    const own = [rest.shift()!];
+    for (let i = 0; i < rest.length;) {
+      const last = own[own.length - 1], line = rest[i];
+      const near = line.y - last.y > last.height * 0.4 && line.y - last.y < last.height * 5;
+      if (near && (Math.abs(line.x - own[0].x) < 0.015 || Math.abs(line.left - own[0].left) < 0.006)) own.push(...rest.splice(i, 1));
+      else i++;
+    }
+    const area: Card["area"] = [Math.min(...own.map((l) => l.left)), own[0].y, Math.max(...own.map(right)), own[own.length - 1].y];
+    const far = outside(area[0], area[2], x) + outside(area[1], area[3], y);
+    if (far > 0.25) continue;
+
+    const rows: Row[] = [];
+    let letters = 0;
+    for (let at = 0; at < own.length;) {
+      let size = Math.min(4, own.length - at), row: Row | undefined;
+      for (; size > 0 && !row; size--) row = nearestLine(own.slice(at, at + size).map((l) => l.text).join(" "));
+      if (row) letters += shape(row.source).length;
+      rows.push(row ?? { source: own[at].text, text: own[at].text, translated: false });
+      at += row ? size + 1 : 1;
+    }
+    if (letters < 10) continue;
+    const start = rows.findIndex((r) => r.translated), end = rows.length - [...rows].reverse().findIndex((r) => r.translated);
+    const score = letters * (1 - far * 3);
+    if (!best || score > best.score) {
+      best = { score, card: { name: start && /^[^.]{3,40}$/.test(rows[0].source) ? titleCase(rows[0].source) : undefined, rarity: "gem", chips: [], area, sections: [rows.slice(start, end)] } };
+    }
+  }
+  return best?.card;
+}

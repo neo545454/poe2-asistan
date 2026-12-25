@@ -67,7 +67,7 @@ async function startPopup() {
   new MutationObserver(fit).observe(content, { childList: true, subtree: true });
 
   const show = async (popup: PopupContent) => {
-    const { text, screen } = popup;
+    const { text, screens, cursor } = popup;
     mode = popup.mode;
     drawBar();
     content.scrollTop = fitted = 0;
@@ -75,12 +75,12 @@ async function startPopup() {
     if (mode === "price" && text) redraw = await showMarket(content, text, settings);
     else {
       await loadDescriptions();
-      const card = mode === "translate" ? readCard(text, screen) : undefined;
+      const card = mode === "translate" ? readCard(text, screens, cursor) : undefined;
       area = card?.area;
       const missing = mode === "price" ? "noItem" : "noText";
       redraw = () => (card ? showCard(content, card)
         : content.replaceChildren(h("p", { className: "message" }, t(missing)), h("p", { className: "note" }, t("adminHint")),
-          screen?.length ? h("details", {}, h("summary", {}, t("readText")), h("p", { className: "note text" }, screen.map((l) => l.text).join("\n"))) : ""));
+          screens.length ? h("details", {}, h("summary", {}, t("readText")), h("p", { className: "note text" }, screens[0].map((l) => l.text).join("\n"))) : ""));
       redraw();
     }
     fit();

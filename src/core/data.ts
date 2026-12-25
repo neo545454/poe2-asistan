@@ -136,11 +136,12 @@ export let gemTexts: Array<[english: string, turkish: string]> = [];
 let describing: Promise<void> | undefined;
 /** Gem metinlerinin, unique ve pasif özelliklerinin Türkçesi */
 export function loadDescriptions(): Promise<void> {
-  return (describing ??= Promise.all([get("gems-tr"), get("gem-lines-tr"), get("unique-lines-tr"), get("gem-names"), get("passives"), get("passive-lines-tr"), get("patch-tr"), get("map-tr")]).then(([texts, lines, uniques, names, nodes, passiveLines, patchLines, maps]) => {
+  return (describing ??= Promise.all([get("gems-tr"), get("gem-lines-tr"), get("unique-lines-tr"), get("gem-names"), get("passives"), get("passive-lines-tr"), get("patch-tr"), get("map-tr"), get("atlas-tr")]).then(([texts, lines, uniques, names, nodes, passiveLines, patchLines, maps, atlas]) => {
     addPatchLines(patchLines);
     addTemplates(maps.lines);
+    addTemplates(atlas.lines);
     mapContents = maps.contents;
-    passives = nodes;
+    passives = [...nodes, ...atlas.nodes];
     addGemLines(passiveLines);
     gemNames = names;
     gemTexts = Object.entries(texts);

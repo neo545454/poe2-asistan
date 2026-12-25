@@ -15,7 +15,7 @@ import patchLines from "../public/data/patch-tr.json";
 import { findStats, statChoices, toFilter } from "../src/core/stat-search";
 import { cheapestCut, keepingSearch, medianPrice, mostKept } from "../src/core/cost";
 import { wantedSearch } from "../src/core/wanted";
-import { type GemName, type ScreenLine, cardFromScreen } from "../src/core/screen";
+import { type GemName, type ScreenLine, cardFromScreen, linesNearCursor } from "../src/core/screen";
 import { addDescriptions, addGemLines, addTemplates, toTurkish, translateLine, translateLines, translateStat } from "../src/core/turkish";
 
 const read = (path: string) => JSON.parse(readFileSync(path, "utf8"));
@@ -508,6 +508,46 @@ describe("pasifler", () => {
     const clipped = [line("DEFENCES", 0.3), line("0% increased Armour, Evasion and Enerw", 0.33), line("Shield", 0.35)];
     expect(passiveFromScreen(clipped, passives)?.sections[0][0].source).toBe("10% increased Armour, Evasion and Energy Shield");
     expect(passiveFromScreen([line("Oasis", 0.3), line("Bir sohbet yazısı", 0.33)], passives)).toBeUndefined();
+  });
+});
+
+describe("ekranda eksik kalan kartlar", () => {
+  const passives: Passive[] = read("public/data/passives.json");
+  const atlas: { nodes: Passive[]; lines: Record<string, string> } = read("public/data/atlas-tr.json");
+  addTemplates(read("public/data/map-tr.json").lines);
+  addTemplates(atlas.lines);
+  addGemLines(read("public/data/gem-lines-tr.json"));
+  const line = (text: string, x: number, y: number, width: number): ScreenLine => ({ text, x, y, left: x - width / 2, height: 0.015 });
+
+  test("Atlas ağacının bütün satırları Türkçe", () => {
+    const rows = atlas.nodes.flatMap((n) => n[1]).map(translateLine);
+    expect(rows.filter((r) => !r.translated || r.kind !== "stat" || r.text.includes("#")).map((r) => r.source)).toEqual([]);
+  });
+
+  test("OCR'ın bölüp farklı yükseklikte verdiği satır sırasıyla birleşir", () => {
+    const screen = [line("Projectile Damage", 0.52, 0.4, 0.06), line("Projectiles deal 15% increased", 0.45, 0.4421, 0.1), line("age with Hits against", 0.54, 0.4445, 0.07), line("mies within 2m", 0.61, 0.4425, 0.05)];
+    expect(passiveFromScreen(screen, passives)?.sections[0][0].source).toBe("Projectiles deal 15% increased Damage with Hits against Enemies within 2m");
+  });
+
+  test("yükseliş yetenekleri açıklamasıyla tanınır", () => {
+    const names: GemName[] = read("public/data/gem-names.json"), texts = Object.entries(read("public/data/gems-tr.json") as Record<string, string>);
+    const card = cardFromScreen([
+      line("CADIGAN'S MASTERWORK", 0.27, 0.21, 0.1), line("You are accompanied by a Masterwork Verisium Sentry that grants you", 0.36, 0.34, 0.28),
+      line("random Runic Modifiers. The Modifiers granted change randomly", 0.36, 0.36, 0.26), line("between areas.", 0.36, 0.39, 0.06),
+      line("51% CHANCE TO GRANT ONE RUNIC MODIFIER", 0.36, 0.42, 0.18),
+    ], names, texts)!;
+    expect(card.name).toBe("Cadigan's Masterwork");
+    expect(card.sections.flat().map((r) => r.text)).toContain("%51 şansla bir Runik Özellik verir");
+    expect(names.every(([, at]) => at < texts.length)).toBe(true);
+  });
+
+  test("tanınmayan kartta farenin yakınındaki satırlar çevrilir, uzaktakiler çevrilmez", () => {
+    const screen = [line("SOME UNKNOWN THING", 0.5, 0.3, 0.1), line("10% increased Projectile Damage", 0.5, 0.33, 0.14), line("Qwerty asdf zxcv", 0.5, 0.35, 0.1), line("+20 to maximum Life", 0.5, 0.37, 0.08)];
+    const card = linesNearCursor(screen, [0.5, 0.42])!;
+    expect(card.name).toBe("Some Unknown Thing");
+    expect(card.sections[0].map((r) => r.translated)).toEqual([true, false, true]);
+    expect(linesNearCursor(screen, [0.95, 0.9])).toBeUndefined();
+    expect(linesNearCursor([line("Bir sohbet yazısı burada", 0.5, 0.4, 0.1)], [0.5, 0.4])).toBeUndefined();
   });
 });
 
