@@ -125,6 +125,7 @@ export const api = {
   build: () => invoke<Character | null>("get_build"),
   loadBuild: (code: string) => invoke<Character>("load_build", { code }),
   savedBuilds: () => invoke<SavedBuild[]>("saved_builds"),
+  openPob2: () => invoke<boolean>("open_pob2"),
   followBuild: (path: string) => invoke<Character>("follow_build", { path }),
   buildSkill: (skill: number) => invoke<Character>("set_build_skill", { skill }),
   removeBuild: () => invoke<void>("remove_build"),

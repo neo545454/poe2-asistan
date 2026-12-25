@@ -62,9 +62,86 @@ pub fn read(path: &Path) -> Option<String> {
     (fs::metadata(path).ok()?.len() <= MAX_SIZE).then(|| fs::read_to_string(path).ok()).flatten()
 }
 
+/// PoB2'yi açar; zaten açıksa penceresini öne getirir. Bilgisayarda bulunamazsa `false` döner.
+pub fn open() -> bool {
+    if focus_open_window() {
+        return true;
+    }
+    let candidates = [installed(), std::env::var_os("APPDATA").map(|dir| Path::new(&dir).join(INSTALL_NAME))];
+    candidates.into_iter().flatten().any(|dir| {
+        let (exe, script) = (dir.join("Path of Building-PoE2.exe"), dir.join("Launch.lua"));
+        exe.is_file() && script.is_file() && std::process::Command::new(exe).arg(script).current_dir(&dir).spawn().is_ok()
+    })
+}
+
+const INSTALL_NAME: &str = "Path of Building Community (PoE2)";
+const WINDOW_TITLE: &str = "Path of Building (PoE2)";
+
+/// Kurulum programının Windows'a yazdığı klasör
+fn installed() -> Option<PathBuf> {
+    use windows::{
+        core::{w, HSTRING},
+        Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ},
+    };
+    let key = HSTRING::from(format!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{INSTALL_NAME}"));
+    [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE].into_iter().find_map(|root| {
+        let mut text = [0u16; 1024];
+        let mut size = std::mem::size_of_val(&text) as u32;
+        let read = unsafe { RegGetValueW(root, &key, w!("InstallLocation"), RRF_RT_REG_SZ, None, Some(text.as_mut_ptr().cast()), Some(&mut size)) };
+        read.ok().ok()?;
+        let end = text.iter().position(|c| *c == 0)?;
+        let path = String::from_utf16_lossy(&text[..end]);
+        let path = path.trim_matches('"');
+        (!path.is_empty()).then(|| path.into())
+    })
+}
+
+/// Pencere başlığı "Path of Building (PoE2)" veya "build adı - Path of Building (PoE2)" olur.
+/// Aynı adlı klasörü gösteren Dosya Gezgini karışmasın diye pencere türüne de bakılır.
+fn focus_open_window() -> bool {
+    use windows::{
+        core::BOOL,
+        Win32::{
+            Foundation::{HWND, LPARAM},
+            UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetWindowTextW, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow, SW_RESTORE},
+        },
+    };
+    unsafe extern "system" fn check(hwnd: HWND, found: LPARAM) -> BOOL {
+        let (mut title, mut class) = ([0u16; 512], [0u16; 64]);
+        let (t, c) = unsafe { (GetWindowTextW(hwnd, &mut title) as usize, GetClassNameW(hwnd, &mut class) as usize) };
+        let matches = String::from_utf16_lossy(&title[..t]).ends_with(WINDOW_TITLE) && String::from_utf16_lossy(&class[..c]).starts_with("GLFW");
+        if matches && unsafe { IsWindowVisible(hwnd) }.as_bool() {
+            unsafe { *(found.0 as *mut HWND) = hwnd };
+            return false.into();
+        }
+        true.into()
+    }
+    let mut found = HWND::default();
+    unsafe {
+        // Aranan pencere bulununca sayım durdurulur; Windows bunu hata olarak bildirir.
+        let _ = EnumWindows(Some(check), LPARAM(&raw mut found as isize));
+        if found.is_invalid() {
+            return false;
+        }
+        if IsIconic(found).as_bool() {
+            let _ = ShowWindow(found, SW_RESTORE);
+        }
+        let _ = SetForegroundWindow(found);
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// PoB2'nin kurulu olduğu bilgisayarda; programı açmaz.
+    #[test]
+    #[ignore]
+    fn finds_the_installed_program() {
+        let dir = installed().expect("kayıt yok");
+        assert!(dir.join("Path of Building-PoE2.exe").is_file() && dir.join("Launch.lua").is_file(), "{dir:?}");
+    }
 
     #[test]
     fn lists_saved_builds_in_the_chosen_folder() {

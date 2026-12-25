@@ -146,6 +146,11 @@ fn saved_builds(handle: AppHandle) -> Vec<pob::Saved> {
 }
 
 #[tauri::command]
+fn open_pob2() -> bool {
+    pob::open()
+}
+
+#[tauri::command]
 async fn follow_build(app: State<'_, App>, path: String) -> Result<Value, Value> {
     app.build.follow(std::path::Path::new(&path)).await
 }
@@ -627,6 +632,7 @@ pub fn run() {
             load_build,
             saved_builds,
             follow_build,
+            open_pob2,
             set_build_skill,
             remove_build,
             compare_item,

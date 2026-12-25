@@ -15,9 +15,54 @@ const SHOWN: Array<[keyof Summary, label: string, format: string]> = [
 /** Sekmeler arasında gezinince karakter yeniden hesaplanmaz. */
 let character: Character | null | undefined;
 
+/** "Karakterimi güncelle"ye basıldıktan sonra: adımlar gösterilir, PoB2'deki yeni kayıt beklenir. */
+let refresh: { state: "waiting" | "done"; found: boolean; since: number } | undefined;
+
 /** İzlenen PoB2 kaydı değişince motor karakteri yeniler. */
 export function updateCharacter(info: Character) {
   character = info;
+  if (refresh) refresh.state = "done";
+}
+
+/**
+ * PoB2 karakteri oyun hesabından kendi izniyle alır; bu izin başka programa verilemez.
+ * Bu yüzden düğme PoB2'yi açar, ne yapılacağını yazar ve kaydı bekler.
+ */
+function refresher(info: Character, work: (task: () => Promise<Character | null>) => Promise<void>) {
+  const root = h("section", { className: "refresh" });
+  const start = async () => {
+    const since = Date.now();
+    refresh = { state: "waiting", since, found: await api.openPob2().catch(() => false) };
+    draw();
+    if (!info.follow) void firstSave(since);
+  };
+  // Henüz izlenen kayıt yoksa düğmeden sonra PoB2'ye kaydedilen ilk build izlenmeye başlar.
+  const firstSave = async (since: number) => {
+    while (root.isConnected && refresh?.since === since && refresh.state === "waiting") {
+      const saved = (await api.savedBuilds().catch(() => []))[0];
+      if (saved && saved.time > since && root.isConnected) {
+        return work(async () => {
+          const followed = await api.followBuild(saved.path);
+          if (refresh) refresh.state = "done";
+          return followed;
+        });
+      }
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+    }
+  };
+  const draw = () => {
+    const steps = [info.follow ? t("refreshOpen", { b: info.follow.name }) : t("refreshNew"), t("refreshPick"), t("refreshImport"), t("refreshSave")];
+    root.replaceChildren(
+      refresh?.state === "done" ? h("p", { className: "done", role: "status" }, t("refreshDone")) : "",
+      h("button", { type: "button", className: "primary", onclick: () => void start() }, t(refresh?.state === "waiting" ? "refreshAgain" : "refreshCharacter")),
+      refresh?.state === "waiting" ? h("div", {},
+        h("p", {}, t(refresh.found ? "refreshSteps" : "refreshNoPob")),
+        h("ol", {}, ...steps.map((s) => h("li", {}, s))),
+        h("p", { className: "note", role: "status" }, t("refreshWaiting"))) : "");
+  };
+  draw();
+  if (refresh?.state === "waiting" && !info.follow) queueMicrotask(() => refresh && void firstSave(refresh.since));
+  return root;
 }
 
 /** PoB2'de kayıtlı build'i seçtirir; seçilen dosya bundan sonra izlenir. */
@@ -90,11 +135,12 @@ function summary(info: Character, work: (task: () => Promise<Character | null>) 
       h("h1", {}, info.ascendancy && info.ascendancy !== "None" ? info.ascendancy : info.class),
       h("p", {}, `${info.class}, ${t("buildLevel", { n: info.level })}`)),
     !!info.follow && h("p", { className: "note" }, t("following", { b: info.follow.name, d: when(info.follow.time) })),
+    refresher(info, work),
     !!info.planned && h("div", { className: "plan" }, h("span", {}, t("planned")), h("button", { type: "button", onclick: () => work(api.revertBuild) }, t("revert"))),
     h("label", { className: "field" }, h("span", {}, t("buildSkill")), h("span", {}, skill)),
     h("ul", { className: "totals" }, ...SHOWN.filter(([key]) => info.stats[key] !== undefined && !(key === "FullDPS" && !info.stats.FullDPS)).map(([key, label, format]) =>
       h("li", { className: "prop" }, h("span", {}, ...inLanguage(...statName(label))), h("strong", {}, formatStat(info.stats[key], format))))),
     h("details", {}, h("summary", {}, t("buildItems")),
       h("ul", {}, ...info.items.map((i) => h("li", { className: "prop" }, h("span", {}, slotName(i.slot)), h("span", { className: `name ${i.rarity.toLowerCase()}` }, i.name))))),
-    h("button", { type: "button", onclick: () => work(async () => { await api.removeBuild(); return null; }) }, t("buildRemove")));
+    h("button", { type: "button", onclick: () => work(async () => { await api.removeBuild(); refresh = undefined; return null; }) }, t("buildRemove")));
 }
