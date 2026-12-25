@@ -17,6 +17,7 @@
 - [x] Önerileri birlikte uygulama (25 Aralık 2026, henüz yayımlanmadı): kutucukla seçilenler PoB2'nin kendi işlevleriyle uygulanır, çıkan build baştan yüklenip hesaplanır. "Bu build'le devam et" programda o build'e geçer, "Kendi build'ime dön" geri alır. PoB2 kodu isteğe bağlıdır; PoB2 kurmak gerekmez.
 - [x] Item önerisinde "Pazarda ara" (25 Aralık 2026, henüz yayımlanmadı): o yuvanın item türünde yalnızca önerilen özelliği ve karakterin seviyesine uyan item'ları hemen arar. Takılı item'ın özellikleri işaretsiz listelenir, istenen eklenip yeniden aranır. PoB2'deki 1689 item özelliği satırının 1687'si sitede aranabiliyor.
 - [x] Maliyet hesabı (25 Aralık 2026, henüz yayımlanmadı): birlikte hesaplanan item'ların ve Lineage support'ların yaklaşık fiyatı ve toplamı. Yeni özelliği taşıyıp takılı item'ın olabildiğince çok özelliğini koruyan ilanlar aranır (en az 3 ilan çıkan en sıkı arama), fiyat en ucuz 10 ilanın ortancasıdır. Kur poe.ninja'dan gelir. Bütçe yazılırsa en az kayıpla neyin bırakılacağı motorda hesaplanır. İstek hakkının yarısı Ctrl+D'ye kalır.
+- [x] PoB2 kaydını izleme (25 Aralık 2026, henüz yayımlanmadı): PoB2'de kayıtlı build bir kez seçilir; dosya değişince karakter birkaç saniyede kendiliğinden güncellenir, seçili yetenek adıyla korunur, önerilerle kurulan build kapanır. Dosya yalnızca okunur. PoB2'deki gibi hesap izniyle doğrudan bağlanmak için GGG'den uygulama kimliği gerekir; GGG 25 Aralık 2026'da yeni başvuru almıyordu. PoB2'nin kimliği veya girişi kullanılmaz.
 - Birlikte uygulamada yoldaki nitelik düğümlerine en iyi sonucu veren nitelik seçilir. Aynı yuvayı isteyen support'lardan ilki uygulanır, kalanlar "hesaba katılmadı" diye yazılır. Birkaç yuvaya uyan item özelliği listedeki ilk uygun yuvaya eklenir.
 - Düzeltildi: pasif değiştirme önerileri, iki dal birlikte sökülünce kopan başka pasifleri görmüyor ve kazancı fazla gösterebiliyordu (0.3.0'da var).
 - Proje sahibinin karakterinde denenen pasif önerileri, PoB2'nin kendi düğüm alma ve sökme işlevleriyle uygulanınca aynı DPS'i verdi. Dayanıklılık önerilene eşit veya biraz daha yüksek çıktı (yoldaki nitelik düğümleri hesaba katılmıyor).
@@ -166,7 +167,7 @@ Oyunda bir şeyin üstüne gelip Ctrl+T'ye basınca açıklaması seçili dilde 
 
 - PoB2 (Path of Building Community, PoE2) MIT lisanslıdır. Kopyalanabilir, değiştirilebilir ve dağıtılabilir. Lisans metni programda yer almalıdır.
 - Kendi değişikliklerimiz ayrı bir katmanda tutulur. Böylece PoB2 güncellemeleri alınırken düzeltmelerimiz kaybolmaz.
-- Karakter, PoB2 koduyla yüklenir. Program karakteri oyundan kendisi okumaz.
+- Karakter, PoB2'nin kayıtlı dosyasından veya PoB2 koduyla yüklenir. Program karakteri oyundan kendisi okumaz.
 - Item karşılaştırma: DPS, can, resist ve dayanıklılık farkı.
 
 Programdaki PoB2 sürümü 0.28.0, pasif ağacı 1.0. Yaklaşık 590 aktif skill, 660 support ve 5.440 pasif node bulunuyor. Doğruluk testi: [Nerede kaldık](#nerede-kaldık).
@@ -237,6 +238,7 @@ Programdaki PoB2 sürümü 0.28.0, pasif ağacı 1.0. Yaklaşık 590 aktif skill
 - Ödül fiyatları açıkken (varsayılan) ekran, yalnızca oyun öndeyken, saniyede bir iki kez alınır ve Kalguuran Expedition ödül paneli aranır. Yazı okuma yalnızca panele benzeyen alan bulununca çalışır. Ayarlar'dan kapatılır.
 - Görüntü hiçbir durumda kaydedilmez ve gönderilmez.
 - Trade sitesine arama isteği kullanıcı "Ara", "10 ilan daha", "Pazarda ara" veya "Maliyeti hesapla"ya basınca gider. Maliyet hesabı tek basışla birden çok arama yapar (yuva başına birkaç istek), istek hakkı dolunca bekler ve durdurulabilir; para birimi kurlarını poe.ninja'dan ister, istekte yalnızca lig bulunur. Tek istisna (proje sahibinin kararı, 24 Aralık 2026): ödül panelinde görünen skill'ler birer birer kendiliğinden aranır; istek hakkının en çok yarısı kullanılır ve sonuç 3 saat saklanır. Program açılırken yalnızca lig listesi ve patch notları (PoE2 Wiki) istenir. Ödül paneli görününce poe.ninja fiyatları indirilir, en çok yarım saatte bir yenilenir; istekte yalnızca lig ve item türü bulunur. PoB2 bağlantısı yapıştırılırsa kod o siteden indirilir.
+- PoB2'nin klasöründen yalnızca kayıtlı build'ler ve ayarlardaki kayıt klasörünün yeri okunur; giriş bilgileri kullanılmaz, dosyalar değiştirilmez.
 - `POESESSID` istenmez.
 
 **Kalan risk:** Trade sitesinin arama API'si GGG'nin resmi dokümanında yok ve GGG dokümanda olmayan adreslerin kullanımını yasaklıyor. Birçok yaygın araç yine de kullanıyor. Risk düşük tutulur ama sıfır değildir. Programı kullanacak arkadaşların da bunu bilmesi gerekir.

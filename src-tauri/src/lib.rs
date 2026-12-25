@@ -4,6 +4,7 @@ mod game;
 mod league;
 mod limiter;
 mod patches;
+mod pob;
 mod rewards;
 mod settings;
 mod trade;
@@ -136,6 +137,17 @@ async fn get_build(app: State<'_, App>) -> Result<Option<Value>, Value> {
 #[tauri::command]
 async fn load_build(app: State<'_, App>, code: String) -> Result<Value, Value> {
     app.build.load(&code).await
+}
+
+/// PoB2'nin kayıt klasöründeki build'ler
+#[tauri::command]
+fn saved_builds(handle: AppHandle) -> Vec<pob::Saved> {
+    handle.path().document_dir().map(|dir| pob::list(&pob::folder(&dir))).unwrap_or_default()
+}
+
+#[tauri::command]
+async fn follow_build(app: State<'_, App>, path: String) -> Result<Value, Value> {
+    app.build.follow(std::path::Path::new(&path)).await
 }
 
 #[tauri::command]
@@ -381,6 +393,18 @@ fn fit_popup_if_waiting(handle: &AppHandle) {
     }
 }
 
+/// İzlenen PoB2 kaydı değişince karakteri yeniler ve arayüze haber verir.
+fn watch_build(handle: AppHandle) {
+    loop {
+        std::thread::sleep(Duration::from_secs(2));
+        match tauri::async_runtime::block_on(handle.state::<App>().build.refresh()) {
+            Some(Ok(info)) => drop(handle.emit_to("main", "build", info)),
+            Some(Err(error)) => drop(handle.emit_to("main", "build-failed", error)),
+            None => {}
+        }
+    }
+}
+
 /// Kısayollar yalnızca oyun veya oyunun üstünde açılan pencere öndeyken kayıtlıdır; diğer programlarda Ctrl+D ve Ctrl+T çalışmaya devam eder.
 fn watch_game(handle: AppHandle) {
     let mut active: Vec<Shortcut> = Vec::new();
@@ -601,6 +625,8 @@ pub fn run() {
             patch_notes,
             get_build,
             load_build,
+            saved_builds,
+            follow_build,
             set_build_skill,
             remove_build,
             compare_item,
@@ -665,6 +691,8 @@ pub fn run() {
             std::thread::spawn(move || watch_game(handle));
             let handle = app.handle().clone();
             std::thread::spawn(move || watch_rewards(handle));
+            let handle = app.handle().clone();
+            std::thread::spawn(move || watch_build(handle));
             Ok(())
         })
         .on_window_event(|window, event| {

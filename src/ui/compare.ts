@@ -8,7 +8,7 @@ import { inLanguage } from "./language";
 export function buildError(error: unknown): string {
   const { code, message } = (error ?? {}) as Partial<BuildError>;
   const key = `b_${code}` as Key;
-  const known = ["bad_code", "poe1_code", "old_tree", "bad_link", "network", "save"].includes(code ?? "");
+  const known = ["bad_code", "poe1_code", "old_tree", "bad_link", "network", "save", "no_file"].includes(code ?? "");
   return t(known ? key : "b_engine", { m: message ?? code ?? String(error) });
 }
 

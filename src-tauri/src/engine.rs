@@ -90,7 +90,9 @@ impl Process {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         // Hesap sırasında oyunun kareleri düşmesin.
         const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x4000;
-        let mut child = Command::new(std::env::current_exe()?)
+        // Test programının kendisi motor olarak açılamaz.
+        let program = std::env::var_os("ENGINE_EXE").filter(|_| cfg!(test)).map_or_else(std::env::current_exe, |path| Ok(path.into()))?;
+        let mut child = Command::new(program)
             .arg(ARGUMENT)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

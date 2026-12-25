@@ -1,0 +1,82 @@
+//! PoB2'nin bilgisayardaki kayıtlı build'leri. Dosyalar yalnızca okunur; PoB2'nin ayarlarından yalnızca kayıt klasörünün yeri alınır.
+use serde::Serialize;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::UNIX_EPOCH,
+};
+
+const MAX_BUILDS: usize = 200;
+const MAX_SIZE: u64 = 20 * 1024 * 1024;
+
+#[derive(Debug, Serialize)]
+pub struct Saved {
+    path: String,
+    /// Kayıt klasörüne göre ad: "Lig/Ranger"
+    name: String,
+    /// Son kayıt zamanı (1970'ten beri milisaniye)
+    time: u64,
+}
+
+/// `documents`: Windows'un Belgeler klasörü.
+pub fn folder(documents: &Path) -> PathBuf {
+    let home = documents.join("Path of Building (PoE2)");
+    fs::read_to_string(home.join("Settings.xml")).ok().and_then(|xml| build_path(&xml)).unwrap_or_else(|| home.join("Builds"))
+}
+
+/// Klasör PoB2'de değiştirilmediyse ayarda yazmaz.
+fn build_path(settings: &str) -> Option<PathBuf> {
+    let value = settings.split("buildPath=\"").nth(1)?.split('"').next()?;
+    let value = value.replace("&quot;", "\"").replace("&apos;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
+    (!value.is_empty()).then(|| value.into())
+}
+
+/// En son kaydedilen başta.
+pub fn list(folder: &Path) -> Vec<Saved> {
+    let mut found = Vec::new();
+    collect(folder, folder, 0, &mut found);
+    found.sort_by(|a, b| b.time.cmp(&a.time).then_with(|| a.name.cmp(&b.name)));
+    found.truncate(MAX_BUILDS);
+    found
+}
+
+fn collect(root: &Path, dir: &Path, depth: u32, found: &mut Vec<Saved>) {
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let (path, Ok(kind)) = (entry.path(), entry.file_type()) else { continue };
+        if kind.is_dir() && depth < 4 {
+            collect(root, &path, depth + 1, found);
+        } else if kind.is_file() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("xml")) {
+            let Some(time) = modified(&path) else { continue };
+            let name = path.strip_prefix(root).unwrap_or(&path).with_extension("").to_string_lossy().replace('\\', "/");
+            found.push(Saved { path: path.to_string_lossy().into_owned(), name, time });
+        }
+    }
+}
+
+pub fn modified(path: &Path) -> Option<u64> {
+    let time = fs::metadata(path).ok()?.modified().ok()?;
+    time.duration_since(UNIX_EPOCH).ok().map(|d| d.as_millis() as u64)
+}
+
+pub fn read(path: &Path) -> Option<String> {
+    (fs::metadata(path).ok()?.len() <= MAX_SIZE).then(|| fs::read_to_string(path).ok()).flatten()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lists_saved_builds_in_the_chosen_folder() {
+        assert_eq!(build_path(r#"<PathOfBuilding2><Misc x="1" buildPath="D:\A &amp; B\"/></PathOfBuilding2>"#), Some(r"D:\A & B\".into()));
+        assert_eq!(build_path("<PathOfBuilding2><Misc x=\"1\"/></PathOfBuilding2>"), None);
+        let root = std::env::temp_dir().join(format!("poe2-asistan-pob-{}", std::process::id()));
+        let home = root.join("Path of Building (PoE2)");
+        fs::create_dir_all(home.join("Builds/Lig")).unwrap();
+        fs::write(home.join("Builds/Lig/Ranger.xml"), "x").unwrap();
+        fs::write(home.join("Builds/not.txt"), "x").unwrap();
+        let found = list(&folder(&root));
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(found.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Lig/Ranger"]);
+    }
+}

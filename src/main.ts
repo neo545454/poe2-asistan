@@ -1,11 +1,12 @@
 import { listen } from "@tauri-apps/api/event";
-import { type PopupContent, type RewardPrices, type Settings, type Wanted, api } from "./api";
+import { type Character, type PopupContent, type RewardPrices, type Settings, type Wanted, api } from "./api";
 import type { Area } from "./core/card";
 import { loadData, loadDescriptions } from "./core/data";
 import { type Key, setLanguage, t } from "./i18n";
 import "./style.css";
 import { h } from "./ui/dom";
-import { showBuild } from "./ui/build";
+import { showBuild, updateCharacter } from "./ui/build";
+import { buildError } from "./ui/compare";
 import { showMarket, showWanted, updateLeague } from "./ui/market";
 import { refreshLeagues, showSettings } from "./ui/settings";
 import { hotkeyButton } from "./ui/hotkey";
@@ -192,6 +193,15 @@ async function startMain() {
     if (changed) return draw();
     drawNav(); // F11 tuşu Ayarlar sekmesinden de değişebilir
     updateLeague(settings);
+  });
+  await listen<Character>("build", (e) => {
+    updateCharacter(e.payload);
+    alert.hidden = true;
+    if (tab === "build") draw();
+  });
+  await listen("build-failed", (e) => {
+    alert.textContent = t("followFailed", { m: buildError(e.payload) });
+    alert.hidden = false;
   });
   await listen<string>("hotkey-busy", (e) => {
     alert.textContent = t("hotkeyBusy", { k: e.payload });

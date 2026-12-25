@@ -58,7 +58,10 @@ export interface Character {
   stats: Summary;
   /** Önerilerle kurulan build; kullanıcının kendi karakterine dönülebilir */
   planned?: true;
+  /** İzlenen PoB2 kaydı; time, kaydın zamanı */
+  follow?: { name: string; time: number };
 }
+export interface SavedBuild { path: string; name: string; time: number }
 /** Sonsuz değerler JSON'da null olur. */
 export interface Difference { stat: string; label: string; format: string; before: number | null; after: number | null; better: boolean; minion?: true }
 export interface SlotComparison { slot: string; label?: string; replaced?: string; rarity?: string; before: Summary; after: Summary; stats: Difference[] }
@@ -121,6 +124,8 @@ export const api = {
   currencyRates: (league: string) => invoke<Record<string, number>>("currency_rates", { league }),
   build: () => invoke<Character | null>("get_build"),
   loadBuild: (code: string) => invoke<Character>("load_build", { code }),
+  savedBuilds: () => invoke<SavedBuild[]>("saved_builds"),
+  followBuild: (path: string) => invoke<Character>("follow_build", { path }),
   buildSkill: (skill: number) => invoke<Character>("set_build_skill", { skill }),
   removeBuild: () => invoke<void>("remove_build"),
   compare: (item: string) => invoke<Comparison | null>("compare_item", { item }),
