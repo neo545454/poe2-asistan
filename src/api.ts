@@ -56,6 +56,8 @@ export interface Character {
   skills: Array<{ index: number; label: string }>;
   items: Array<{ slot: string; name: string; rarity: string }>;
   stats: Summary;
+  /** Önerilerle kurulan build; kullanıcının kendi karakterine dönülebilir */
+  planned?: true;
 }
 /** Sonsuz değerler JSON'da null olur. */
 export interface Difference { stat: string; label: string; format: string; before: number | null; after: number | null; better: boolean; minion?: true }
@@ -68,8 +70,20 @@ export interface Comparison {
 }
 export type Goal = "balanced" | "dps" | "ehp";
 export interface PassiveNode { id: number; name: string; lines: string[]; notable?: true }
-type Effect = Pick<SlotComparison, "before" | "after" | "stats">;
-export interface PassiveChange extends Effect {
+export type Effect = Pick<SlotComparison, "before" | "after" | "stats">;
+/** Motorun önerisi; seçilince olduğu gibi geri gönderilir. */
+interface Suggestion extends Effect { apply: { kind: "passive" | "support" | "item" } }
+/** Seçilen önerilerin birlikte sonucu */
+export interface Applied extends Effect {
+  /** Birlikte uygulanamayanların 1'den başlayan sırası */
+  skipped: number[];
+  /** Gereken yeni pasif puanı; eksiyse puan artar */
+  points: number;
+  attributes?: { name: string; count: number };
+  problems: Array<"resist" | "attribute" | "reserve" | "cost">;
+  code: string;
+}
+export interface PassiveChange extends Suggestion {
   points: number;
   target: PassiveNode;
   add: PassiveNode[];
@@ -78,8 +92,8 @@ export interface PassiveChange extends Effect {
   /** Sökülenlerden birinin değerini PoB2 ölçemiyor */
   unmeasured?: true;
 }
-export interface SupportChange extends Effect { gem: string; about?: string; replaced?: string; lineage?: true }
-export interface ItemChange extends Effect { slots: string[]; affix: "Prefix" | "Suffix"; lines: string[] }
+export interface SupportChange extends Suggestion { gem: string; about?: string; replaced?: string; lineage?: true }
+export interface ItemChange extends Suggestion { slots: string[]; affix: "Prefix" | "Suffix"; lines: string[] }
 export interface Improvements {
   passives: { points: PassiveChange[]; swaps: PassiveChange[] };
   /** kept: katkısı ölçülemediği için değiştirilmeyen support'lar */
@@ -103,6 +117,9 @@ export const api = {
   removeBuild: () => invoke<void>("remove_build"),
   compare: (item: string) => invoke<Comparison | null>("compare_item", { item }),
   improve: <P extends keyof Improvements>(part: P, goal: Goal) => invoke<Improvements[P]>("improve_build", { part, goal }),
+  applyChanges: (changes: unknown[], goal: Goal) => invoke<Applied>("apply_build", { changes, goal }),
+  adoptBuild: (code: string) => invoke<Character>("adopt_build", { code }),
+  revertBuild: () => invoke<Character>("revert_build"),
   patches: () => invoke<PatchNotes>("patch_notes"),
   popup: () => invoke<PopupContent | null>("get_popup"),
   closePopup: () => invoke<void>("close_popup"),

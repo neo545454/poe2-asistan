@@ -7,7 +7,7 @@ const MAX_DOWNLOAD: usize = 5 * 1024 * 1024;
 
 pub struct Build {
     path: PathBuf,
-    /// Motora gönderilen "load" isteği: {cmd, code, skill}
+    /// Motora gönderilen "load" isteği: {cmd, code, skill}. Önerilerle kurulan build'de `original`, kullanıcının kendi karakteridir.
     character: Mutex<Option<Value>>,
     engine: Engine,
 }
@@ -63,11 +63,16 @@ impl Build {
         self.character.lock().unwrap().clone()
     }
 
-    async fn ask(&self, character: Value, request: Option<Value>) -> Result<Value, Value> {
+    async fn ask(&self, mut character: Value, request: Option<Value>) -> Result<Value, Value> {
         let engine = self.engine.clone();
-        tauri::async_runtime::spawn_blocking(move || engine.ask(&character, request))
+        let planned = take_original(&mut character).is_some() && request.is_none();
+        let mut reply = tauri::async_runtime::spawn_blocking(move || engine.ask(&character, request))
             .await
-            .map_err(|e| json!({ "code": "engine", "message": e.to_string() }))?
+            .map_err(|e| json!({ "code": "engine", "message": e.to_string() }))??;
+        if planned {
+            reply["planned"] = true.into();
+        }
+        Ok(reply)
     }
 
     fn save(&self, character: Option<Value>) -> Result<(), Value> {
@@ -91,6 +96,19 @@ impl Build {
         let mut character = self.character().ok_or_else(|| error("no_build"))?;
         character["skill"] = skill.into();
         self.replace(character).await
+    }
+
+    /// Önerilerle kurulan build'i karakter yapar; kullanıcının kendi karakteri geri dönülebilsin diye saklanır.
+    pub async fn adopt(&self, code: &str) -> Result<Value, Value> {
+        let current = self.character().ok_or_else(|| error("no_build"))?;
+        self.replace(planned(current, code)).await
+    }
+
+    /// Kullanıcının kendi karakterine döner.
+    pub async fn revert(&self) -> Result<Value, Value> {
+        let mut character = self.character().ok_or_else(|| error("no_build"))?;
+        let original = take_original(&mut character).unwrap_or(character);
+        self.replace(original).await
     }
 
     async fn replace(&self, character: Value) -> Result<Value, Value> {
@@ -123,11 +141,35 @@ impl Build {
         let character = self.character().ok_or_else(|| error("no_build"))?;
         self.ask(character, Some(json!({ "cmd": "improve", "part": part, "goal": goal }))).await
     }
+
+    /// Seçilen önerilerin birlikte sonucu ve çıkan build'in kodu. Kayıtlı karakter değişmez.
+    pub async fn apply(&self, changes: Value, goal: &str) -> Result<Value, Value> {
+        let character = self.character().ok_or_else(|| error("no_build"))?;
+        self.ask(character, Some(json!({ "cmd": "apply", "changes": changes, "goal": goal }))).await
+    }
+}
+
+fn take_original(character: &mut Value) -> Option<Value> {
+    character.as_object_mut()?.remove("original")
+}
+
+/// Üst üste kaç kez devam edilirse edilsin `original` ilk karakterdir.
+fn planned(mut current: Value, code: &str) -> Value {
+    let original = take_original(&mut current).unwrap_or(current);
+    json!({ "cmd": "load", "code": code, "original": original })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn continuing_twice_keeps_the_first_character() {
+        let own = json!({ "cmd": "load", "code": "a", "skill": 2 });
+        let mut twice = planned(planned(own.clone(), "b"), "c");
+        assert_eq!(twice["code"], "c");
+        assert_eq!(take_original(&mut twice), Some(own));
+    }
 
     #[test]
     fn only_known_sites_are_downloaded() {

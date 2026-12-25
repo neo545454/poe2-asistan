@@ -116,6 +116,20 @@ local function character()
 end
 
 local commands = {}
+-- Açık karakterin XML'i ve seçili yeteneği; denemeden sonra buna dönülür.
+local source
+
+local function open_build(xml, skill)
+	build.loaded_code = nil
+	loadBuildFromXML(xml, "Asistan")
+	if not build.calcsTab or not build.calcsTab.mainOutput or not build.calcsTab.mainOutput.Life then fail("bad_code") end
+	build.loaded_code = true
+	if skill and build.skillsTab.socketGroupList[skill] and skill ~= build.mainSocketGroup then
+		build.mainSocketGroup = skill
+		build.buildFlag = true
+		runCallback("OnFrame")
+	end
+end
 
 function commands.load(request)
 	local xml = request.code
@@ -134,15 +148,8 @@ function commands.load(request)
 		end
 		return head .. version
 	end)
-	build.loaded_code = nil
-	loadBuildFromXML(xml, "Asistan")
-	if not build.calcsTab or not build.calcsTab.mainOutput or not build.calcsTab.mainOutput.Life then fail("bad_code") end
-	build.loaded_code = true
-	if request.skill and build.skillsTab.socketGroupList[request.skill] and request.skill ~= build.mainSocketGroup then
-		build.mainSocketGroup = request.skill
-		build.buildFlag = true
-		runCallback("OnFrame")
-	end
+	open_build(xml, request.skill)
+	source = { xml = xml, skill = request.skill }
 	return character()
 end
 
@@ -208,23 +215,26 @@ local function scorer(goal, base)
 end
 
 -- Oynanamaz hâle getiren değişiklik önerilmez: eksilen direnç, yetmeyen nitelik, ruh veya mana.
-local function playable(output, base)
+local function problems(output, base)
+	local found = setmetatable({}, { __jsontype = "array" })
+	local function add(kind) if found[#found] ~= kind then found[#found + 1] = kind end end
 	for _, element in ipairs({ "Fire", "Cold", "Lightning" }) do
 		local new, old = output[element .. "Resist"] or 0, base[element .. "Resist"] or 0
-		if new < old and new < 75 then return false end
+		if new < old and new < 75 then add("resist") end
 	end
 	for _, attribute in ipairs({ "Str", "Dex", "Int" }) do
 		local function missing(o) return math.max((o["Req" .. attribute] or 0) - (o[attribute] or 0), 0) end
-		if missing(output) > missing(base) then return false end
+		if missing(output) > missing(base) then add("attribute") end
 	end
 	for _, pool in ipairs({ "SpiritUnreserved", "LifeUnreserved", "ManaUnreserved" }) do
-		if (output[pool] or 0) < 0 and (output[pool] or 0) < (base[pool] or 0) then return false end
+		if (output[pool] or 0) < 0 and (output[pool] or 0) < (base[pool] or 0) then add("reserve") end
 	end
 	for _, warning in ipairs({ "ManaCostWarningList", "LifeCostWarningList" }) do
-		if output[warning] and #output[warning] > (base[warning] and #base[warning] or 0) then return false end
+		if output[warning] and #output[warning] > (base[warning] and #base[warning] or 0) then add("cost") end
 	end
-	return true
+	return found
 end
+local function playable(output, base) return #problems(output, base) == 0 end
 
 local function best(list, limit)
 	table.sort(list, function(a, b) if a.rank ~= b.rank then return a.rank > b.rank end return a.key < b.key end)
@@ -256,7 +266,29 @@ local function node_list(nodes)
 	for i, node in ipairs(list) do list[i] = node_info(node) end
 	return setmetatable(list, { __jsontype = "array" })
 end
+-- Birlikte uygulamada kullanılan kimlikler; nitelik düğümleri de vardır.
+local function ids(nodes) local list = {} for i, node in ipairs(nodes) do list[i] = node.id end return setmetatable(list, { __jsontype = "array" }) end
 local function set(nodes) local s = {} for _, node in ipairs(nodes) do s[node] = true end return s end
+
+-- Sökülenler dışında ağaca bağlı kalan düğüm sayısı. İki dal ayrı ayrı sökülebilir ama birlikte sökülünce üçüncüyü koparabilir.
+local function connected(spec, removed)
+	local seen, queue = {}, {}
+	for _, node in pairs(spec.allocNodes) do
+		if node.type == "ClassStart" or node.type == "AscendClassStart" then seen[node], queue[#queue + 1] = true, node end
+	end
+	local i = 1
+	while queue[i] do
+		local node = queue[i]
+		for _, other in ipairs(node.linked) do
+			-- Silah setine özel düğümden normal düğüme geçilmez.
+			if other.alloc and not removed[other] and not seen[other] and ((node.allocMode or 0) == 0 or node.allocMode == other.allocMode) then
+				seen[other], queue[#queue + 1] = true, other
+			end
+		end
+		i = i + 1
+	end
+	return #queue
+end
 
 local improve = {}
 function improve.passives(calc, base, score)
@@ -288,7 +320,8 @@ function improve.passives(calc, base, score)
 	local points = {}
 	for _, add in ipairs(additions) do
 		points[#points + 1] = { rank = add.gain / #add.path, key = add.node.id, base = base, output = add.output,
-			show = { points = #add.path, add = node_list(add.path), target = node_info(add.node) } }
+			show = { points = #add.path, add = node_list(add.path), target = node_info(add.node),
+				apply = { kind = "passive", add = ids(add.path), remove = ids({}) } } }
 	end
 
 	-- Yer değiştirme: aynı sayıda puanı en az kayıpla boşaltan dallar bulunur, sonuç birlikte hesaplanır.
@@ -298,7 +331,7 @@ function improve.passives(calc, base, score)
 		if x ~= y then return x < y end
 		return a.node.id < b.node.id
 	end)
-	local swaps = {}
+	local swaps, whole = {}, connected(spec, {})
 	for i = 1, math.min(30, #additions) do
 		local add, options = additions[i], {}
 		local needed = #add.path
@@ -316,6 +349,11 @@ function improve.passives(calc, base, score)
 			if freed >= needed then break end
 			local overlaps = not usable(removal)
 			for _, node in ipairs(removal.nodes) do overlaps = overlaps or taken[node] end
+			if not overlaps and #parts > 0 then
+				local all, count = set(removal.nodes), freed + #removal.nodes
+				for node in pairs(taken) do all[node] = true end
+				overlaps = connected(spec, all) ~= whole - count
+			end
 			if not overlaps then
 				parts[#parts + 1], freed, loss = removal, freed + #removal.nodes, loss + removal.loss
 				for _, node in ipairs(removal.nodes) do taken[node] = true end
@@ -335,13 +373,22 @@ function improve.passives(calc, base, score)
 			local gain = score(output)
 			if gain > 0.0005 and playable(output, base) and (not top or gain > top.rank) then
 				top = { rank = gain, key = add.node.id, base = base, output = output,
-					show = { points = needed, freed = #nodes, add = node_list(add.path), remove = node_list(nodes), target = node_info(add.node), unmeasured = unmeasured or nil } }
+					show = { points = needed, freed = #nodes, add = node_list(add.path), remove = node_list(nodes), target = node_info(add.node), unmeasured = unmeasured or nil,
+						apply = { kind = "passive", add = ids(add.path), remove = ids(nodes) } } }
 			end
 		end
 		if top then swaps[#swaps + 1] = top end
 	end
 	return { points = best(points), swaps = best(swaps) }
 end
+
+local function support_gem(id)
+	local data = build.data.gems[id]
+	return { level = build.skillsTab:ProcessGemLevel(data), quality = 0, count = 1, enabled = true, enableGlobal1 = true, enableGlobal2 = true, corrupted = false, corruptLevel = 0,
+		gemId = id, nameSpec = data.name, skillId = data.grantedEffectId }
+end
+-- Aynı aileden iki support bir yetenekte birlikte çalışmaz.
+local function same_family(a, b) return a.id == b.id or a.gemFamily and a.gemFamily == b.gemFamily end
 
 function improve.supports(calc, base, score)
 	local tab, group = build.skillsTab, build.skillsTab.socketGroupList[build.mainSocketGroup]
@@ -386,18 +433,17 @@ function improve.supports(calc, base, score)
 		end
 		if fits then
 			for _, place in ipairs(places) do
-				-- Aynı aileden iki support bir yetenekte birlikte çalışmaz.
 				local clash = false
 				for _, index in ipairs(supports) do
-					local other = list[index].gemData
-					if index ~= place.index and (other.id == id or data.gemFamily and data.gemFamily == other.gemFamily) then clash = true end
+					if index ~= place.index and same_family(data, list[index].gemData) then clash = true end
 				end
 				if not clash and not (place.gem and place.gem.gemData.id == id) then
-					local output = try(place.index, { level = tab:ProcessGemLevel(data), quality = 0, count = 1, enabled = true, enableGlobal1 = true, enableGlobal2 = true, gemId = id, nameSpec = data.name, skillId = data.grantedEffectId })
+					local output = try(place.index, support_gem(id))
 					local gain = score(output)
 					if gain > 0.0005 and playable(output, base) and (not tops[id] or gain > tops[id].rank) then
 						tops[id] = { rank = gain, key = id, base = base, output = output,
-							show = { gem = data.name, about = plain(effect.description), replaced = place.gem and place.gem.gemData.name, lineage = effect.isLineage and true or nil } }
+							show = { gem = data.name, about = plain(effect.description), replaced = place.gem and place.gem.gemData.name, lineage = effect.isLineage and true or nil,
+								apply = { kind = "support", gem = id, index = place.gem and place.index or nil } } }
 					end
 				end
 			end
@@ -441,8 +487,9 @@ function improve.items(calc, base, score)
 						local output = calc({ repSlotName = slot.slotName, repItem = changed })
 						local gain = score(output)
 						if gain > 0.0005 then
+							local slots = { slot.slotName }
 							found[#found + 1] = { rank = gain, key = slot.slotName .. group, base = base, output = output,
-								show = { slots = { slot.slotName }, affix = tier.mod.type, lines = lines } }
+								show = { slots = slots, affix = tier.mod.type, lines = lines, apply = { kind = "item", slots = slots, affix = tier.mod.type, lines = lines } } }
 						end
 					end
 				end
@@ -465,6 +512,125 @@ function commands.improve(request)
 	if not run then fail("engine") end
 	local calc, base = build.calcsTab:GetMiscCalculator()
 	return run(calc, base, scorer(request.goal, base))
+end
+
+-- Seçilen önerileri açık karaktere uygular. Birlikte uygulanamayanların sıra numaraları skipped listesine eklenir.
+local MAX_AFFIXES = 3
+local apply = {}
+function apply.passive(changes, skipped, goal, base)
+	local spec, fresh = build.spec, {}
+	-- Önce bütün sökmeler: yeni yollar kalan ağaçtan hesaplanır.
+	for _, change in ipairs(changes) do
+		for _, id in ipairs(change.remove) do
+			local node = spec.nodes[id]
+			if node and node.alloc then spec:DeallocNode(node) end
+		end
+	end
+	for _, change in ipairs(changes) do
+		-- Yol hedeften köke doğru sıralıdır; ağaca bitişik uçtan başlanır.
+		for i = #change.add, 1, -1 do
+			local node = spec.nodes[change.add[i]]
+			if node and not node.alloc and node.path then
+				local path = { unpack(node.path) }
+				spec:AllocNode(node)
+				for _, taken in ipairs(path) do if taken.isAttribute then fresh[#fresh + 1] = taken.id end end
+			end
+		end
+		local target = spec.nodes[change.add[1]]
+		if not target or not target.alloc then skipped[#skipped + 1] = change.number end
+	end
+	if #fresh == 0 then return end
+	-- Yoldaki nitelik düğümlerinin hepsine, sonuçta en iyi olan nitelik verilir.
+	return function()
+		local score, top = scorer(goal, base), nil
+		local function choose(index)
+			for _, id in ipairs(fresh) do spec:SwitchAttributeNode(id, index) end
+			spec:BuildAllDependsAndPaths()
+		end
+		for index = 1, 3 do
+			choose(index)
+			local _, output = build.calcsTab:GetMiscCalculator()
+			local bad, gain = #problems(output, base), score(output)
+			if not top or bad < top.bad or bad == top.bad and gain > top.gain + 1e-9 then top = { index = index, bad = bad, gain = gain } end
+		end
+		choose(top.index)
+		return { name = plain(spec.nodes[fresh[1]].dn), count = #fresh }
+	end
+end
+
+function apply.support(changes, skipped)
+	local tab, group = build.skillsTab, build.skillsTab.socketGroupList[build.mainSocketGroup]
+	local list, changed = group and group.gemList or {}, {}
+	for _, change in ipairs(changes) do
+		local data, count, clash = build.data.gems[change.gem], 0, false
+		for index, gem in ipairs(list) do
+			if gem.gemData and gem.gemData.grantedEffect.support and gem.enabled then
+				count = count + 1
+				if index ~= change.index and same_family(data, gem.gemData) then clash = true end
+			end
+		end
+		local index = change.index
+		if clash or not group or (index and (changed[index] or not list[index])) or (not index and count >= MAX_SUPPORTS) then
+			skipped[#skipped + 1] = change.number
+		else
+			index = index or #list + 1
+			list[index], changed[index] = support_gem(change.gem), true
+			tab:ProcessSocketGroup(group)
+		end
+	end
+end
+
+function apply.item(changes, skipped)
+	local tab, used = build.itemsTab, {}
+	for _, change in ipairs(changes) do
+		local done = false
+		for _, name in ipairs(change.slots) do
+			local slot, key = tab.slots[name], name .. change.affix
+			local item = slot and tab.items[slot.selItemId]
+			if not done and item and (used[key] or 0) < MAX_AFFIXES then
+				local changed = new("Item"):Item(item:BuildRaw() .. "\n" .. table.concat(change.lines, "\n"))
+				tab:AddItem(changed, true)
+				slot:SetSelItemId(changed.id)
+				used[key], done = (used[key] or 0) + 1, true
+			end
+		end
+		if not done then skipped[#skipped + 1] = change.number end
+	end
+end
+
+-- Öneriler birlikte uygulanır ve çıkan build baştan yüklenip hesaplanır: gösterilen sonuç, verilen kodun sonucudur.
+function commands.apply(request)
+	need_build()
+	local _, base = build.calcsTab:GetMiscCalculator()
+	local points = build.spec:CountAllocNodes()
+	local skipped, attributes, xml, after, used = setmetatable({}, { __jsontype = "array" }), nil, nil, nil, nil
+	local ok, err = pcall(function()
+		local kinds = { passive = {}, support = {}, item = {} }
+		for number, change in ipairs(request.changes) do
+			change.number = number
+			table.insert(kinds[change.kind], change)
+		end
+		apply.item(kinds.item, skipped)
+		apply.support(kinds.support, skipped)
+		local finish = apply.passive(kinds.passive, skipped, request.goal, base)
+		attributes = finish and finish()
+		used = build.spec:CountAllocNodes()
+		build.buildFlag = true
+		runCallback("OnFrame")
+		xml = build:SaveDB("code")
+		if not xml then fail("engine") end
+		open_build(xml)
+		_, after = build.calcsTab:GetMiscCalculator()
+	end)
+	-- Karakter her durumda eski hâline döner.
+	open_build(source.xml, source.skill)
+	if not ok then error(err, 0) end
+	table.sort(skipped)
+	local result = compared(base, after)
+	result.skipped, result.attributes, result.points = skipped, attributes, used - points
+	result.problems = problems(after, base)
+	result.code = encode(deflate(xml)):gsub("+", "-"):gsub("/", "_")
+	return result
 end
 
 --- PoB'nin kodun içine kaydettiği değerlerle karşılaştırma testi için bütün sonuçlar.

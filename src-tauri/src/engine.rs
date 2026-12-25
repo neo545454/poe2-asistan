@@ -230,6 +230,69 @@ mod tests {
         assert_eq!(call(&handle, json!({ "cmd": "stats" })), before);
     }
 
+    /// Önerilen değişiklikleri birlikte uygular; karakter değişmemeli, verilen kod aynı sonucu vermelidir.
+    fn check_apply(handle: &Function, changes: &[Value]) -> Value {
+        let before = call(handle, json!({ "cmd": "stats" }));
+        let found = call(handle, json!({ "cmd": "apply", "changes": changes, "goal": "balanced" }));
+        assert!(found["error"].is_null(), "{found}");
+        assert_eq!(call(handle, json!({ "cmd": "stats" })), before);
+        found["ok"].clone()
+    }
+
+    fn close(a: &Value, b: &Value) -> bool {
+        let (a, b) = (a.as_f64().unwrap_or(0.0), b.as_f64().unwrap_or(0.0));
+        (a - b).abs() <= 1e-6 * a.abs().max(1.0)
+    }
+
+    #[test]
+    fn applies_selected_changes_together() {
+        let (_lua, handle) = start().unwrap();
+        assert_eq!(call(&handle, json!({ "cmd": "apply", "changes": [] }))["error"]["code"], "no_build");
+        call(&handle, json!({ "cmd": "load", "code": BUILD }));
+        let none = check_apply(&handle, &[]);
+        assert_eq!((&none["stats"], &none["points"], &none["skipped"]), (&json!([]), &json!(0), &json!([])), "{none}");
+        let found = call(&handle, json!({ "cmd": "improve", "part": "passives", "goal": "ehp" }));
+        let changes: Vec<Value> = found["ok"]["points"].as_array().unwrap().iter().take(3).map(|p| p["apply"].clone()).collect();
+        let result = check_apply(&handle, &changes);
+        assert_eq!(result["skipped"], json!([]), "{result}");
+        assert!(result["points"].as_u64().unwrap() >= 3, "{result}");
+        assert!(result["after"]["TotalEHP"].as_f64() > result["before"]["TotalEHP"].as_f64(), "{result}");
+        let loaded = call(&handle, json!({ "cmd": "load", "code": result["code"] }));
+        assert!(close(&loaded["ok"]["stats"]["TotalEHP"], &result["after"]["TotalEHP"]), "{loaded}");
+    }
+
+    /// Gerçek karakterde dener: POB_CHARACTER=character.json cargo test --release real_character -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn real_character_changes_together() {
+        let saved = std::fs::read_to_string(std::env::var("POB_CHARACTER").expect("POB_CHARACTER")).unwrap();
+        let (_lua, handle) = start().unwrap();
+        assert!(call(&handle, serde_json::from_str(&saved).unwrap())["error"].is_null());
+        let none = check_apply(&handle, &[]);
+        assert_eq!(none["stats"], json!([]), "değişiklik yokken sonuç değişti");
+        let mut picked = Vec::new();
+        for (part, list) in [("passives", "points"), ("passives", "swaps"), ("supports", "supports"), ("items", "items")] {
+            let found = call(&handle, json!({ "cmd": "improve", "part": part, "goal": "balanced" }));
+            for (i, entry) in found["ok"][list].as_array().unwrap().iter().enumerate() {
+                let begin = Instant::now();
+                let one = check_apply(&handle, &[entry["apply"].clone()]);
+                let same = ["FullDPS", "CombinedDPS", "TotalEHP"].iter().all(|s| close(&one["after"][s], &entry["after"][s]));
+                println!("{list} {i}: aynı {same}, puan {}, nitelik {}, atlanan {}, sorun {}, {:?}; DPS {} / {}, EHP {} / {}", one["points"], one["attributes"], one["skipped"], one["problems"], begin.elapsed(),
+                    entry["after"]["CombinedDPS"], one["after"]["CombinedDPS"], entry["after"]["TotalEHP"], one["after"]["TotalEHP"]);
+                assert_eq!(one["skipped"], json!([]));
+                if list == "swaps" {
+                    assert_eq!(one["points"].as_i64().unwrap(), entry["points"].as_i64().unwrap() - entry["freed"].as_i64().unwrap(), "sökülünce başka pasif koptu");
+                }
+                assert!(close(&one["after"]["CombinedDPS"], &entry["after"]["CombinedDPS"]) || !one["attributes"].is_null(), "{list} {i}");
+                if i < 3 { picked.push(entry["apply"].clone()); }
+            }
+        }
+        let all = check_apply(&handle, &picked);
+        println!("hepsi: {} seçildi, atlanan {}, puan {}, sorun {}, nitelik {}\n{}\n{}", picked.len(), all["skipped"], all["points"], all["problems"], all["attributes"], all["before"], all["after"]);
+        let loaded = call(&handle, json!({ "cmd": "load", "code": all["code"] }));
+        assert!(close(&loaded["ok"]["stats"]["TotalEHP"], &all["after"]["TotalEHP"]) && close(&loaded["ok"]["stats"]["CombinedDPS"], &all["after"]["CombinedDPS"]), "{loaded}");
+    }
+
     /// Gerçek PoB2 kodlarında kayıtlı değerlerle motorun sonuçlarını karşılaştırır.
     /// POB_CODES klasöründeki her .xml için: cargo test --release pob2_results -- --ignored --nocapture
     #[test]

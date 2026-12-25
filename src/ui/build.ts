@@ -43,7 +43,7 @@ export async function showBuild(root: HTMLElement, settings: Settings) {
   };
 
   const draw = () => view.replaceChildren(
-    ...(character ? [summary(character, work), showImprovements(character), h("details", { className: "renew" }, h("summary", {}, t("buildChange")), form())] : [form()]),
+    ...(character ? [summary(character, work), showImprovements(character, work), h("details", { className: "renew" }, h("summary", {}, t("buildChange")), form())] : [form()]),
     status, h("p", { className: "note" }, t("buildCredit")));
 
   if (character !== undefined) return draw();
@@ -63,6 +63,7 @@ function summary(info: Character, work: (task: () => Promise<Character | null>) 
     h("header", { className: "item unique" },
       h("h1", {}, info.ascendancy && info.ascendancy !== "None" ? info.ascendancy : info.class),
       h("p", {}, `${info.class}, ${t("buildLevel", { n: info.level })}`)),
+    !!info.planned && h("div", { className: "plan" }, h("span", {}, t("planned")), h("button", { type: "button", onclick: () => work(api.revertBuild) }, t("revert"))),
     h("label", { className: "field" }, h("span", {}, t("buildSkill")), h("span", {}, skill)),
     h("ul", { className: "totals" }, ...SHOWN.filter(([key]) => info.stats[key] !== undefined && !(key === "FullDPS" && !info.stats.FullDPS)).map(([key, label, format]) =>
       h("li", { className: "prop" }, h("span", {}, ...inLanguage(...statName(label))), h("strong", {}, formatStat(info.stats[key], format))))),

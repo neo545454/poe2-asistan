@@ -1,4 +1,4 @@
-import { type Character, type Goal, type Improvements, type ItemChange, type PassiveChange, type PassiveNode, type SupportChange, api } from "../api";
+import { type Applied, type Character, type Goal, type Improvements, type ItemChange, type PassiveChange, type PassiveNode, type SupportChange, api } from "../api";
 import { loadDescriptions } from "../core/data";
 import { dps, slotName } from "../core/stats";
 import { toTurkish } from "../core/turkish";
@@ -10,14 +10,23 @@ import { inLanguage } from "./language";
 const GOALS: Goal[] = ["balanced", "dps", "ehp"];
 const PARTS = ["passives", "supports", "items"] as const;
 
-interface Run { character: Character; goal: Goal; found: Partial<Improvements>; error?: unknown; busy: boolean }
+type Change = PassiveChange | SupportChange | ItemChange;
+type Work = (task: () => Promise<Character | null>) => Promise<void>;
+interface Run {
+  character: Character; goal: Goal; found: Partial<Improvements>; error?: unknown; busy: boolean;
+  /** Seçilen öneriler ve ekranda görünen adları */
+  chosen: Map<Change, string>;
+  together?: { result?: Applied; names: string[]; error?: unknown };
+}
 /** Sekme veya dil değişince yeniden hesaplanmaz. */
 let run: Run | undefined;
 let goal: Goal = "balanced";
 let redraw = () => {};
+/** Yalnızca seçim çubuğunu ve birlikte sonucu çizer; listede açık ayrıntılar ve kaydırma yeri korunur. */
+let drawBar = () => {};
 
 async function start(character: Character) {
-  const mine: Run = (run = { character, goal, found: {}, busy: true });
+  const mine: Run = (run = { character, goal, found: {}, busy: true, chosen: new Map() });
   redraw();
   try {
     await loadDescriptions();
@@ -34,10 +43,35 @@ async function start(character: Character) {
   if (run === mine) redraw();
 }
 
+async function combine(mine: Run) {
+  const names = [...mine.chosen.values()];
+  const together: Run["together"] = (mine.together = { names });
+  drawBar();
+  try {
+    together.result = await api.applyChanges([...mine.chosen.keys()].map((c) => c.apply), mine.goal);
+  } catch (error) {
+    together.error = error;
+  }
+  // Hesap sürerken seçim değiştiyse sonuç artık geçerli değildir.
+  if (run === mine && mine.together === together) {
+    drawBar();
+    document.querySelector(".together")?.scrollIntoView({ block: "center" });
+  }
+}
+
 /** Karakteri en çok güçlendirecek değişiklikler. Düğmeye basılınca hesaplanır, bölümler bittikçe görünür. */
-export function showImprovements(character: Character): HTMLElement {
+export function showImprovements(character: Character, work: Work): HTMLElement {
   const root = h("section", { className: "improve" });
   if (run?.character !== character) run = undefined;
+  const bar = h("div", { className: "bar" });
+  drawBar = () => bar.replaceChildren(...(run ? togetherView(run, work, () => redraw()) : []));
+  choose = (change, name, on) => {
+    if (!run) return;
+    if (on) run.chosen.set(change, name);
+    else run.chosen.delete(change);
+    run.together = undefined;
+    drawBar();
+  };
   redraw = () => {
     const select = h("select", { ariaLabel: t("goal"), disabled: !!run?.busy, onchange: () => { goal = select.value as Goal; void start(character); } },
       ...GOALS.map((g) => h("option", { value: g }, t(`goal_${g}` as Key))));
@@ -48,10 +82,57 @@ export function showImprovements(character: Character): HTMLElement {
       h("div", { className: "actions-inline" }, h("label", {}, `${t("goal")}: `, select),
         h("button", { type: "button", className: "primary", disabled: !!run?.busy, onclick: () => void start(character) }, t(run ? "improveAgain" : "improveRun"))),
       ...(run ? sections(run.found) : []),
+      bar,
       h("p", { className: "message", role: "status" }, run?.busy ? t("improving") : run?.error ? buildError(run.error) : ""));
+    drawBar();
   };
   redraw();
   return root;
+}
+
+let choose: (change: Change, name: string, on: boolean) => void = () => {};
+
+function togetherView(run: Run, work: Work, clear: () => void): Array<HTMLElement> {
+  if (!run.chosen.size) return [];
+  const { together } = run;
+  const result = together?.result;
+  const waiting = !!together && !result && !together.error;
+  return [
+    ...(result ? [combined(result, together!.names, work)] : []),
+    ...(together?.error ? [h("p", { className: "message", role: "alert" }, buildError(together.error))] : []),
+    h("div", { className: "actions" },
+      h("span", { className: "count", role: "status" }, waiting ? t("improving") : t("selected", { n: run.chosen.size })),
+      h("button", { type: "button", onclick: () => { run.chosen.clear(); run.together = undefined; clear(); } }, t("clearChoice")),
+      !result && h("button", { type: "button", className: "primary", disabled: waiting || run.busy, onclick: () => void combine(run) }, t("together"))),
+  ];
+}
+
+function combined(result: Applied, names: string[], work: Work) {
+  const skipped = result.skipped.map((number) => names[number - 1]).join(", ");
+  const code = h("textarea", { rows: 3, readOnly: true, hidden: true, ariaLabel: t("copyCode") });
+  const copy = h("button", { type: "button", onclick: async () => {
+    try {
+      await navigator.clipboard.writeText(result.code);
+      copy.textContent = t("copied");
+    } catch {
+      // Pano kapalıysa kod elle kopyalanabilsin.
+      code.value = result.code;
+      code.hidden = false;
+      code.select();
+    }
+  } }, t("copyCode"));
+  return h("section", { className: "together" }, h("h3", {}, t("togetherTitle")),
+    h("div", { className: "comparison" },
+      h("div", { className: "verdict" }, verdict(t("dpsLabel"), ...dps(result.before, result.after)), verdict(t("ehpLabel"), result.before.TotalEHP, result.after.TotalEHP)),
+      ...result.problems.map((problem) => h("p", { className: "down" }, t(`p_${problem}`))),
+      result.points !== 0 && h("p", {}, result.points > 0 ? t("needPoints", { n: result.points }) : t("freePoints", { n: -result.points })),
+      !!result.attributes && h("p", { className: "note" }, t("attributeNodes", { n: result.attributes.count, a: result.attributes.name })),
+      !!skipped && h("p", { className: "note" }, t("skipped", { g: skipped })),
+      details(result)),
+    h("p", { className: "note" }, t("adoptHint")),
+    h("div", { className: "actions-inline" },
+      h("button", { type: "button", className: "primary", onclick: () => work(() => api.adoptBuild(result.code)) }, t("adopt")), copy),
+    code);
 }
 
 function sections({ passives, supports, items }: Partial<Improvements>): HTMLElement[] {
@@ -68,8 +149,9 @@ const section = (title: Key, hint: Key | undefined, rows: HTMLElement[], note?: 
 
 const line = (text: string) => inLanguage(toTurkish(text), text);
 
-function row(change: PassiveChange | SupportChange | ItemChange, title: Array<Node | string | false>, ...more: Array<Node | false>) {
-  return h("li", {}, h("details", {},
+function row(change: Change, name: string, title: Array<Node | string | false>, ...more: Array<Node | false>) {
+  const box = h("input", { type: "checkbox", ariaLabel: t("select", { g: name }), checked: !!run?.chosen.has(change), onchange: () => choose(change, name, box.checked) });
+  return h("li", { className: "choice" }, box, h("details", {},
     h("summary", {}, h("span", { className: "what" }, ...title),
       h("span", { className: "gain" }, verdict(t("dpsLabel"), ...dps(change.before, change.after)), verdict(t("ehpLabel"), change.before.TotalEHP, change.after.TotalEHP))),
     ...more, h("div", { className: "comparison" }, details(change))));
@@ -80,15 +162,15 @@ function nodes(title: Key, list: PassiveNode[]) {
     h("li", {}, h("strong", { className: node.notable ? "key" : "" }, node.name), ...node.lines.map((text) => h("div", { className: "sub" }, ...line(text)))))));
 }
 
-const passive = (change: PassiveChange) => row(change,
+const passive = (change: PassiveChange) => row(change, change.target.name,
   [h("strong", {}, change.target.name), h("small", {}, t("points", { n: change.points }))],
   change.unmeasured === true && h("p", { className: "note" }, t("unmeasured")),
   !!change.remove?.length && nodes("remove", change.remove),
   nodes("take", change.add));
 
-const support = (change: SupportChange) => row(change,
+const support = (change: SupportChange) => row(change, change.gem,
   [h("strong", {}, change.gem), h("small", {}, change.replaced ? t("insteadOf", { g: change.replaced }) : t("emptySocket")), !!change.lineage && h("span", { className: "badge" }, t("lineage"))],
   !!change.about && h("p", { className: "sub" }, ...line(change.about)));
 
-const item = (change: ItemChange) => row(change,
+const item = (change: ItemChange) => row(change, change.lines.join(" / "),
   [h("strong", {}, ...change.lines.flatMap((text) => [h("span", {}, ...line(text))])), h("small", {}, `${change.slots.map(slotName).join(", ")} · ${change.affix}`)]);

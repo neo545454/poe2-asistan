@@ -171,6 +171,16 @@ main .message { margin-top: 8px; }
 .improve li > details > summary::before { content: "▸"; color: var(--gold); flex: none; }
 .improve li > details[open] > summary::before { content: "▾"; }
 .improve .what { flex: 1; }
+.choice { display: flex; gap: 9px; align-items: flex-start; }
+.choice > input { margin-top: 16px; }
+.choice > details { flex: 1; min-width: 0; }
+/* Çubuk, liste boyunca pencerenin altında görünür kalsın. */
+.bar { display: contents; }
+.improve .actions { align-items: center; }
+.improve .actions .primary { flex: none; }
+.improve .actions .count { flex: 1; }
+.plan { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; padding: 8px 12px; background: #2c2618; border: 1px solid #7a6637; border-radius: 6px; }
+.plan span { flex: 1; }
 
 .update { display: flex; align-items: center; gap: 8px; padding: 8px 14px; background: #2c2618; border-bottom: 1px solid #7a6637; }
 .update span { flex: 1; }

@@ -148,6 +148,21 @@ async fn improve_build(app: State<'_, App>, part: String, goal: String) -> Resul
 }
 
 #[tauri::command]
+async fn apply_build(app: State<'_, App>, changes: Value, goal: String) -> Result<Value, Value> {
+    app.build.apply(changes, &goal).await
+}
+
+#[tauri::command]
+async fn adopt_build(app: State<'_, App>, code: String) -> Result<Value, Value> {
+    app.build.adopt(&code).await
+}
+
+#[tauri::command]
+async fn revert_build(app: State<'_, App>) -> Result<Value, Value> {
+    app.build.revert().await
+}
+
+#[tauri::command]
 fn get_popup(app: State<App>) -> Option<PopupContent> {
     app.popup.lock().unwrap().clone()
 }
@@ -577,6 +592,9 @@ pub fn run() {
             remove_build,
             compare_item,
             improve_build,
+            apply_build,
+            adopt_build,
+            revert_build,
             get_popup,
             close_popup,
             fit_popup,
