@@ -8,7 +8,7 @@
 
 **Sırada**
 1. 0.3.0 yayımlandı (24 Aralık 2026). Eski adresi arayan 0.1.0 ve 0.2.0 kendiliğinden güncellenemez, 0.3.0 bir kez elle kurulur. Program içinden güncelleme bir sonraki sürümde ilk kez gerçekten denenecek.
-2. Deneme sürümünün oyunda denenmesi (proje sahibi): önerileri birlikte uygulama, "Pazarda ara", maliyet hesabı (sürerken Ctrl+D beklemeden çalışıyor mu, Lineage support fiyatı geliyor mu), Türkçe patch notları ve üst çubuktaki tuş atama
+2. Deneme sürümünün oyunda denenmesi (proje sahibi): önerileri birlikte uygulama, "Pazarda ara", maliyet hesabı (sürerken Ctrl+D beklemeden çalışıyor mu, Lineage support fiyatı geliyor mu), Türkçe patch notları, üst çubuktaki tuş atama, "Karakterimi güncelle" (PoB2 açılıyor mu, kayıttan sonra karakter yenileniyor mu), omen, waystone, tablet ve Atlas simgelerinde Ctrl+T. Kurulu 0.3.0 açıkken deneme sürümü açılmaz; önce o kapatılır
 3. Sorun çıkmazsa 0.4.0'ın yayımlanması (proje sahibinin onayıyla)
 4. 3. aşamanın kalanı: internetteki güncel build'leri toplayıp geliştirme (önce otomatik okumaya izin veren kaynaklar belirlenecek), en iyi 3 build'in karşılaştırılması, item'larda "şart / iyi olur / fark etmez" tablosu
 
@@ -18,6 +18,7 @@
 - [x] Item önerisinde "Pazarda ara" (25 Aralık 2026, henüz yayımlanmadı): o yuvanın item türünde yalnızca önerilen özelliği ve karakterin seviyesine uyan item'ları hemen arar. Takılı item'ın özellikleri işaretsiz listelenir, istenen eklenip yeniden aranır. PoB2'deki 1689 item özelliği satırının 1687'si sitede aranabiliyor.
 - [x] Maliyet hesabı (25 Aralık 2026, henüz yayımlanmadı): birlikte hesaplanan item'ların ve Lineage support'ların yaklaşık fiyatı ve toplamı. Yeni özelliği taşıyıp takılı item'ın olabildiğince çok özelliğini koruyan ilanlar aranır (en az 3 ilan çıkan en sıkı arama), fiyat en ucuz 10 ilanın ortancasıdır. Kur poe.ninja'dan gelir. Bütçe yazılırsa en az kayıpla neyin bırakılacağı motorda hesaplanır. İstek hakkının yarısı Ctrl+D'ye kalır.
 - [x] PoB2 kaydını izleme (25 Aralık 2026, henüz yayımlanmadı): PoB2'de kayıtlı build bir kez seçilir; dosya değişince karakter birkaç saniyede kendiliğinden güncellenir, seçili yetenek adıyla korunur, önerilerle kurulan build kapanır. Dosya yalnızca okunur. PoB2'deki gibi hesap izniyle doğrudan bağlanmak için GGG'den uygulama kimliği gerekir; GGG 25 Aralık 2026'da yeni başvuru almıyordu. PoB2'nin kimliği veya girişi kullanılmaz.
+- [x] "Karakterimi güncelle" düğmesi (25 Aralık 2026, henüz yayımlanmadı): PoB2'yi açar veya açıksa öne getirir, adımları yazar, yeni kaydı görünce "Karakterin güncellendi" der. İzlenen kayıt yoksa düğmeden sonra PoB2'ye kaydedilen ilk build izlenmeye başlar. PoB2'nin içindeki düğmelere program basmaz. PoB2'nin gerçekten açılması henüz denenmedi.
 - Birlikte uygulamada yoldaki nitelik düğümlerine en iyi sonucu veren nitelik seçilir. Aynı yuvayı isteyen support'lardan ilki uygulanır, kalanlar "hesaba katılmadı" diye yazılır. Birkaç yuvaya uyan item özelliği listedeki ilk uygun yuvaya eklenir.
 - Düzeltildi: pasif değiştirme önerileri, iki dal birlikte sökülünce kopan başka pasifleri görmüyor ve kazancı fazla gösterebiliyordu (0.3.0'da var).
 - Proje sahibinin karakterinde denenen pasif önerileri, PoB2'nin kendi düğüm alma ve sökme işlevleriyle uygulanınca aynı DPS'i verdi. Dayanıklılık önerilene eşit veya biraz daha yüksek çıktı (yoldaki nitelik düğümleri hesaba katılmıyor).
@@ -37,6 +38,9 @@
 
 **Yazıldı, oyunda henüz doğrulanmadı**
 - Önerileri birlikte uygulama, "Pazarda ara" ve maliyet hesabı. Geliştirme sırasında gerçek motor ve gerçek trade sitesiyle denendi: 5 yuvanın fiyatı bulundu. Bütçe önerisi yalnızca sahte ilanlarla denendi.
+- "Karakterimi güncelle": arayüzü gerçek motor ve taklit kayıtla, PoB2'nin kurulu olduğu yerin bulunması proje sahibinin bilgisayarında denendi. PoB2'nin açılması ve öne gelmesi denenmedi.
+- Omen, para birimi, waystone, tablet ve Atlas simgelerinde Ctrl+T. Mirage of Riches kartı, proje sahibinin ekran görüntüsünde programın okuyucusuyla tanındı.
+- Kısa açıklamalarda çıkan gereksiz kaydırma çubuğunun gitmesi
 - Pencerenin oyunun kartına bitişik açılması
 - Verilen yeteneğin (Grants Skill) aramaya katılması
 - Patch Notları sekmesi
@@ -48,6 +52,8 @@
 **Çevirilerin durumu**
 - Gem'ler: 876 açıklama ve oyuncu gem'lerindeki 2385 istatistik kalıbının 2383'ü
 - Unique'ler: PoB2 listesindeki 499 unique'in özellikleri. Özel adlar (Avatar of Fire gibi) İngilizce kalır; hikâye metinleri ve parantezli notlar gösterilmez.
+- Omen, para birimi, essence, alloy, rün, anahtar ve görev item'ları (25 Aralık 2026, henüz yayımlanmadı): PoE2 Wiki'deki 1278 açıklama bloğunun fuar hediyesi bir item dışında hepsi. Metinler kalıp olarak çevrilir, satır sonunun yeri fark etmez. Kozmetik item'lar çevrilmedi.
+- Atlas ve haritalar (25 Aralık 2026, henüz yayımlanmadı): poe2db'deki açıklamalı 140 harita simgesi ekrandan okunur; pazar verisindeki 277 harita, waystone ve tablet cümlesinin 274'ü. Breach, Shrine, Strongbox gibi mekanik adları İngilizce kalır. Harita düğümlerinin kendi kartı (ad, boss) çevrilmez.
 - Pasif node'lar: ağaçtaki bütün özellikler. Oyun pasifte metin kopyalatmadığı için (proje sahibi denedi) ekrandan okunur.
 
 **1. aşamanın bitmesi için kalan**
@@ -156,6 +162,7 @@ Oyunda bir şeyin üstüne gelip Ctrl+T'ye basınca açıklaması seçili dilde 
 | Envanterdeki gem'ler | Evet | Aynı yöntem | 1 |
 | Skill panelindeki gem'ler | Evet | Metin kopyalanamazsa kart ekrandan bir kez okunur, bilinen gem'lerle eşleştirilir | 1 |
 | Pasif ağacı | Evet | Oyun metin kopyalatmaz; kart ekrandan bir kez okunur, bilinen pasiflerle eşleştirilir | 2 |
+| Atlas'taki harita simgeleri | Evet | Kart ekrandan bir kez okunur, bilinen simgelerle eşleştirilir | 3 |
 | Görev, NPC diyaloğu, buff ikonları | Kısmen | Ekrandan okuma, hata payı daha yüksek | İsteğe bağlı, sonra |
 
 - Item, gem, skill ve pasif çevirileri programla birlikte gelir, internetsiz çalışır.
@@ -238,7 +245,7 @@ Programdaki PoB2 sürümü 0.28.0, pasif ağacı 1.0. Yaklaşık 590 aktif skill
 - Ödül fiyatları açıkken (varsayılan) ekran, yalnızca oyun öndeyken, saniyede bir iki kez alınır ve Kalguuran Expedition ödül paneli aranır. Yazı okuma yalnızca panele benzeyen alan bulununca çalışır. Ayarlar'dan kapatılır.
 - Görüntü hiçbir durumda kaydedilmez ve gönderilmez.
 - Trade sitesine arama isteği kullanıcı "Ara", "10 ilan daha", "Pazarda ara" veya "Maliyeti hesapla"ya basınca gider. Maliyet hesabı tek basışla birden çok arama yapar (yuva başına birkaç istek), istek hakkı dolunca bekler ve durdurulabilir; para birimi kurlarını poe.ninja'dan ister, istekte yalnızca lig bulunur. Tek istisna (proje sahibinin kararı, 24 Aralık 2026): ödül panelinde görünen skill'ler birer birer kendiliğinden aranır; istek hakkının en çok yarısı kullanılır ve sonuç 3 saat saklanır. Program açılırken yalnızca lig listesi ve patch notları (PoE2 Wiki) istenir. Ödül paneli görününce poe.ninja fiyatları indirilir, en çok yarım saatte bir yenilenir; istekte yalnızca lig ve item türü bulunur. PoB2 bağlantısı yapıştırılırsa kod o siteden indirilir.
-- PoB2'nin klasöründen yalnızca kayıtlı build'ler ve ayarlardaki kayıt klasörünün yeri okunur; giriş bilgileri kullanılmaz, dosyalar değiştirilmez.
+- PoB2'nin klasöründen yalnızca kayıtlı build'ler ve ayarlardaki kayıt klasörünün yeri okunur; giriş bilgileri kullanılmaz, dosyalar değiştirilmez. "Karakterimi güncelle" PoB2'yi yalnızca açar veya öne getirir, içindeki düğmelere basmaz.
 - `POESESSID` istenmez.
 
 **Kalan risk:** Trade sitesinin arama API'si GGG'nin resmi dokümanında yok ve GGG dokümanda olmayan adreslerin kullanımını yasaklıyor. Birçok yaygın araç yine de kullanıyor. Risk düşük tutulur ama sıfır değildir. Programı kullanacak arkadaşların da bunu bilmesi gerekir.
@@ -269,5 +276,6 @@ Her aşama sonunda çalışan bir sürüm teslim edilir. Sonraki aşamaya onayla
 
 - Path of Building Community (PoE2), MIT: https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2
 - Exiled Exchange 2, MIT (referans): https://github.com/Kvan7/Exiled-Exchange-2
-- PoE2 Wiki, CC BY-NC-SA (patch notları): https://www.poe2wiki.net
+- PoE2 Wiki, CC BY-NC-SA (patch notları; omen ve para birimi açıklamalarının denetimi): https://www.poe2wiki.net
+- poe2db (Atlas simgelerinin adları ve İngilizce açıklamaları): https://poe2db.tw/us/Waystones
 - GGG geliştirici dokümanı: https://www.pathofexile.com/developer/docs
