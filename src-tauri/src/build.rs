@@ -8,7 +8,7 @@ const MAX_DOWNLOAD: usize = 5 * 1024 * 1024;
 pub struct Build {
     path: PathBuf,
     /// Motora gönderilen "load" isteği: {cmd, code, skill}. Önerilerle kurulan build'de `original`, kullanıcının kendi karakteridir.
-    /// PoB2 kaydı izleniyorsa `file` (yol), `time` (okunan kaydın zamanı) ve elle seçilen yeteneğin adı (`label`) da vardır.
+    /// PoB2 kaydı izleniyorsa `file` (yol), `time` (okunan kaydın zamanı) ve elle seçilen yeteneklerin adları (`label`; eski sürümlerde tek ad) da vardır.
     character: Mutex<Option<Value>>,
     /// Açılamayan kaydın zamanı; aynı kayıt tekrar tekrar denenmez.
     failed: Mutex<u64>,
@@ -103,12 +103,13 @@ impl Build {
         self.replace(json!({ "cmd": "load", "code": code.trim() })).await
     }
 
-    pub async fn skill(&self, skill: u32) -> Result<Value, Value> {
+    /// Hesaplanacak yetenekler; birden fazlaysa birlikte hesaplanır.
+    pub async fn skills(&self, skills: Vec<u32>) -> Result<Value, Value> {
         let mut character = self.character().ok_or_else(|| error("no_build"))?;
-        character["skill"] = skill.into();
+        character["skill"] = skills.clone().into();
         let info = self.ask(character.clone(), None).await?;
         // Kayıt yenilenince yeteneklerin sırası değişebilir; seçim adıyla hatırlanır.
-        character["label"] = label(&info, skill).into();
+        character["label"] = labels(&info, &skills).into();
         self.save(Some(character))?;
         Ok(info)
     }
@@ -121,15 +122,15 @@ impl Build {
         Ok(info.1)
     }
 
-    async fn open(&self, path: &Path, time: u64, chosen: Option<&str>) -> Result<(Value, Value), Value> {
+    async fn open(&self, path: &Path, time: u64, chosen: Option<&Value>) -> Result<(Value, Value), Value> {
         let code = pob::read(path).ok_or_else(|| error("no_file"))?;
         let mut character = json!({ "cmd": "load", "code": code, "file": path, "time": time });
         let mut info = self.ask(character.clone(), None).await?;
         if let Some(chosen) = chosen {
-            character["label"] = chosen.into();
-            let same = info["skills"].as_array().into_iter().flatten().find(|s| s["label"] == chosen).map(|s| s["index"].clone());
-            if let Some(index) = same.filter(|index| *index != info["skill"]) {
-                character["skill"] = index;
+            character["label"] = chosen.clone();
+            let same = find_skills(&info, chosen);
+            if !same.is_empty() && json!(same) != info["chosen"] {
+                character["skill"] = same.into();
                 info = self.ask(character.clone(), None).await?;
             }
         }
@@ -146,7 +147,7 @@ impl Build {
         if time == read || time == *self.failed.lock().unwrap() || age.saturating_sub(time) < 1000 {
             return None;
         }
-        let chosen = character.get("label").and_then(Value::as_str);
+        let chosen = character.get("label");
         match self.open(&path, time, chosen).await {
             Ok((new, info)) => {
                 // Hesap sürerken kullanıcı başka karakter açtıysa onunki kalır.
@@ -231,9 +232,22 @@ fn followed(character: &Value) -> Option<(PathBuf, u64)> {
     Some((own["file"].as_str()?.into(), own["time"].as_u64()?))
 }
 
-fn label(info: &Value, skill: u32) -> String {
+fn labels(info: &Value, chosen: &[u32]) -> Vec<String> {
     let skills = info["skills"].as_array().into_iter().flatten();
-    skills.filter(|s| s["index"] == skill).find_map(|s| s["label"].as_str()).unwrap_or_default().to_owned()
+    skills.filter(|s| chosen.iter().any(|index| s["index"] == *index)).filter_map(|s| s["label"].as_str().map(str::to_owned)).collect()
+}
+
+/// Adı verilen yeteneklerin yeni kayıttaki sıraları. Artık olmayanlar atlanır.
+fn find_skills(info: &Value, labels: &Value) -> Vec<u64> {
+    let wanted = labels.as_array().map_or(std::slice::from_ref(labels), Vec::as_slice);
+    let mut found: Vec<u64> = Vec::new();
+    for label in wanted {
+        let skills = info["skills"].as_array().into_iter().flatten().filter(|s| s["label"] == *label);
+        // Aynı adlı iki yetenek seçiliyse ikisi de bulunur.
+        found.extend(skills.filter_map(|s| s["index"].as_u64()).find(|index| !found.contains(index)));
+    }
+    found.sort_unstable();
+    found
 }
 
 fn take_original(character: &mut Value) -> Option<Value> {
@@ -259,7 +273,10 @@ mod tests {
         let file = json!({ "cmd": "load", "code": "a", "file": "C:/B/x.xml", "time": 5 });
         assert_eq!(followed(&planned(file.clone(), "b")), Some(("C:/B/x.xml".into(), 5)));
         assert_eq!(followed(&planned(json!({ "code": "a" }), "b")), None);
-        assert_eq!(label(&json!({ "skills": [{ "index": 1, "label": "A" }, { "index": 3, "label": "B" }] }), 3), "B");
+        let info = json!({ "skills": [{ "index": 1, "label": "A" }, { "index": 3, "label": "B" }, { "index": 4, "label": "B" }] });
+        assert_eq!(labels(&info, &[3, 1]), ["A", "B"]);
+        assert_eq!(find_skills(&info, &json!(["B", "yok", "B"])), [3, 4]);
+        assert_eq!(find_skills(&info, &json!("A")), [1]);
     }
 
     /// Derlenmiş programın motoruyla: ENGINE_EXE=…/poe2-asistan.exe cargo test --release follows_the_saved -- --ignored
@@ -282,8 +299,8 @@ mod tests {
         let info = tauri::async_runtime::block_on(build.follow(&file)).unwrap();
         assert_eq!((&info["level"], &info["follow"]["name"]), (&json!(50), &json!("Deneme")), "{info}");
         assert!(wait(&build).is_none());
-        let chosen = tauri::async_runtime::block_on(build.skill(2)).unwrap();
-        assert_eq!((&chosen["skill"], &chosen["skillName"]), (&json!(2), &json!("Spark")), "{chosen}");
+        let chosen = tauri::async_runtime::block_on(build.skills(vec![2])).unwrap();
+        assert_eq!((&chosen["chosen"], &chosen["skillName"]), (&json!([2]), &json!("Spark")), "{chosen}");
 
         // Yeni kayıtta yeteneklerin sırası değişti; önerilerle kurulan build açıktı.
         tauri::async_runtime::block_on(build.adopt(&xml(55, &a))).unwrap();

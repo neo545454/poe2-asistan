@@ -6,6 +6,7 @@ import { h } from "./dom";
 export function updateBanner() {
   const root = h("div", { className: "update", role: "status", hidden: true });
   let version: string | null = null;
+  let later: string | null = null;
   let state: "new" | "installing" | "failed" = "new";
 
   const install = async () => {
@@ -28,12 +29,16 @@ export function updateBanner() {
       h("span", {}, t(state === "new" ? "updateNew" : state === "installing" ? "updateInstalling" : "updateRetry", { v: version })),
       ...(state === "installing" ? [] : [
         h("button", { type: "button", className: "primary", onclick: () => void install() }, t("updateNow")),
-        h("button", { type: "button", onclick: () => { version = null; draw(); } }, t("updateLater")),
+        h("button", { type: "button", onclick: () => { later = version; version = null; draw(); } }, t("updateLater")),
       ]));
   };
 
   const check = async () => {
-    version = await api.update(false).catch(() => null);
+    // Çubuk açıksa veya kurulum sürüyorsa yeniden bakılmaz; "Sonra" denen sürüm bir daha sorulmaz.
+    if (version) return;
+    const found = await api.update(false).catch(() => null);
+    if (found === later) return;
+    version = found;
     draw();
     if (version) await api.announceUpdate();
   };

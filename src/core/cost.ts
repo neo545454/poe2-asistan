@@ -1,6 +1,6 @@
 import type { Goal, Summary } from "../api";
 import type { Search } from "./query";
-import { dps } from "./stats";
+import { dps, skillPairs } from "./stats";
 import type { WantedSearch } from "./wanted";
 
 /** Bir item'da en çok 3 prefix ve 3 suffix olur. */
@@ -56,7 +56,10 @@ export function medianPrice(prices: Array<{ amount: number; currency: string }>,
 export function gain(goal: Goal, before: Summary, after: Summary): number {
   const [damage, life] = { balanced: [1, 1], dps: [1, 0.25], ehp: [0.25, 1] }[goal];
   const ratio = (old?: number | null, now?: number | null) => (old && now && old > 0 && now > 0 ? Math.log(now / old) : 0);
-  return damage * ratio(...dps(before, after)) + life * ratio(before.TotalEHP, after.TotalEHP);
+  const total = ratio(...dps(before, after));
+  const each = skillPairs(before, after).map(([, old, now]) => ratio(old, now));
+  const hits = each.length ? (total + each.reduce((a, b) => a + b, 0) / each.length) / 2 : total;
+  return damage * hits + life * ratio(before.TotalEHP, after.TotalEHP);
 }
 
 /** Bütçeye sığmak için en az kayıpla bırakılacaklar. */

@@ -69,3 +69,7 @@ export function change(before: Value, after: Value): { text: string; direction: 
   const sign = now > old ? "+" : "−";
   return { text: language === "en" ? `${sign}${percent}%` : `${sign}%${percent}`, direction };
 }
+
+/** Birlikte hesaplanan yeteneklerin tek tek DPS'i: ad, önce, sonra. Tek yetenek seçiliyse boştur. */
+export const skillPairs = (before: Summary, after: Summary): Array<[name: string, before: Value, after: Value]> =>
+  (before.skills ?? []).map(({ name, dps }) => [name, dps, after.skills?.find((s) => s.name === name)?.dps ?? 0]);

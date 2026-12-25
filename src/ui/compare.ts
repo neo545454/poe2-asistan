@@ -1,5 +1,5 @@
 import { type BuildError, type Comparison, type SlotComparison, api } from "../api";
-import { change, dps, formatStat, slotName, statName } from "../core/stats";
+import { change, dps, formatStat, skillPairs, slotName, statName } from "../core/stats";
 import { toTurkish } from "../core/turkish";
 import { type Key, t } from "../i18n";
 import { h } from "./dom";
@@ -31,6 +31,7 @@ export function showComparison(root: HTMLElement, item: string, name: string, mo
       h("div", { className: "verdict" },
         verdict(t("dpsLabel"), ...dps(slot.before, slot.after)),
         verdict(t("ehpLabel"), slot.before.TotalEHP, slot.after.TotalEHP)),
+      skillGains(slot) || "",
       slot.stats.length ? details(slot) : h("p", { className: "note" }, t(slot.replaced?.startsWith(name) ? "sameItem" : "noDifference")),
       skipped.length > 0 && h("details", {}, h("summary", {}, t("notCalculated", { n: skipped.length })),
         h("ul", {}, ...skipped.map((line) => h("li", {}, ...inLanguage(toTurkish(line), line))))) || "");
@@ -74,6 +75,15 @@ function heading(result: Comparison, slot: SlotComparison, chosen: number, choos
 export function verdict(label: string, before: number | null | undefined, after: number | null | undefined) {
   const { text, direction } = change(before, after);
   return h("div", {}, h("span", {}, label), h("strong", { className: direction }, text || t("noChange")));
+}
+
+/** Birkaç yetenek seçiliyse her birinin kendi DPS değişimi; tek yetenekte boş. */
+export function skillGains({ before, after }: Pick<SlotComparison, "before" | "after">): HTMLElement | false {
+  const pairs = skillPairs(before, after);
+  return pairs.length > 0 && h("div", { className: "skill-gains" }, ...pairs.map(([name, old, now]) => {
+    const { text, direction } = change(old, now);
+    return h("span", {}, `${name} `, h("strong", { className: direction }, text || t("noChange")));
+  }));
 }
 
 export function details(slot: Pick<SlotComparison, "stats">) {

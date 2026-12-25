@@ -2,7 +2,7 @@ import { type BuildError, type PassiveChange, type TreeData, type TreeNode } fro
 import { dps } from "../core/stats";
 import { toTurkish } from "../core/turkish";
 import { t } from "../i18n";
-import { verdict } from "./compare";
+import { skillGains, verdict } from "./compare";
 import { h } from "./dom";
 import { inLanguage } from "./language";
 
@@ -182,7 +182,7 @@ export function treeView({ data, camera, suggested, own, chosen, toggle, pick }:
     tip.replaceChildren(h("strong", {}, hover.name),
       ...hover.lines.map((text) => h("div", {}, ...inLanguage(toTurkish(text), text))),
       ...(change ? [h("div", { className: "sub" }, t("points", { n: change.points })),
-        h("div", { className: "gain" }, verdict(t("dpsLabel"), ...dps(change.before, change.after)), verdict(t("ehpLabel"), change.before.TotalEHP, change.after.TotalEHP))] : []),
+        h("div", { className: "gain" }, verdict(t("dpsLabel"), ...dps(change.before, change.after)), verdict(t("ehpLabel"), change.before.TotalEHP, change.after.TotalEHP)), skillGains(change) || ""] : []),
       h("div", { className: "sub" }, t(state)));
     tip.style.left = `${Math.max(4, Math.min(x + 16, width - tip.offsetWidth - 4))}px`;
     const below = y + 16;

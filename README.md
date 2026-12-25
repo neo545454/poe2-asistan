@@ -17,6 +17,7 @@ Bu program Grinding Gear Games ile bağlantılı değildir.
    0.4.0'da eklenenler:
    - **Karakterimi güncelle:** PoB2'yi açar, orada ne yapacağını yazar ve kaydını bekler. PoB2 kurulu değilse **PoB2'yi indir** düğmesi son sürümün kurulum dosyasını indirir. Kaydedince karakterin programda kendiliğinden güncellenir.
    - **Ctrl+T:** Omen, para birimi, essence, alloy, rün ve anahtar gibi item'ların, waystone ve tabletlerin açıklamaları da Türkçe. Atlas'ta bir harita simgesinin (Mirage of Riches gibi) kartı açıkken de çalışır.
+   - **Hesaplanan yetenekler:** Birlikte kullandığın yetenekleri işaretle. Öneriler ve Ctrl+D karşılaştırması hepsine birlikte bakar, her birinin kazancını ayrı yazar.
    - **Pasif ağacı:** Öneriler ağacın üstünde numarayla görünür; tıklayınca seçilir. Başka bir pasife tıklarsan oraya giden yol ve kazancı hesaplanır.
    - **Birlikte hesapla:** Önerilerin solundaki kutucukları işaretleyince hepsinin birlikte ne kazandıracağını gösterir. **Bu build'le devam et** sonraki önerileri ve Ctrl+D karşılaştırmasını o build'e göre yapar, **Kendi build'ime dön** geri alır. Hepsi programın içinde olur; PoB2 kodunu kopyalamak isteğe bağlıdır.
    - **Pazarda ara →:** Önerilen item özelliğini o yuvanın item türünde ve senin seviyende hemen arar. Takılı item'ının özellikleri işaretsiz listelenir; kaybetmek istemediklerini işaretleyip yeniden ara.
@@ -28,7 +29,7 @@ Bu program Grinding Gear Games ile bağlantılı değildir.
 11. Oyundaki pencere büyük veya küçük gelirse Ayarlar'dan boyutunu değiştir.
 12. Arama sonucunda satıcı adına tıklayınca o satıcının aramana uyan ilanları trade sitesinde açılır.
 
-Arayüz yalnızca ilk çalıştırmada kendiliğinden açılır. Pencerenin çarpısı programı tamamen kapatır; kapalıyken Ctrl+D ve Ctrl+T çalışmaz. Program açık kalsın istiyorsan pencereyi oyunda F11 ile gizle veya simge durumuna küçült.
+Arayüz yalnızca ilk çalıştırmada ve güncellemeden sonra kendiliğinden açılır. Pencerenin çarpısı programı kapatmaz, saatin yanındaki simgeye küçültür; Ctrl+D ve Ctrl+T çalışmaya devam eder. Pencereyi simgeye tıklayarak veya oyunda F11 ile açarsın. Tamamen kapatmak için simgeye sağ tıklayıp **Çıkış**'ı seç.
 Oyun yönetici olarak çalışıyorsa programı da yönetici olarak aç.
 
 ## Geliştirme

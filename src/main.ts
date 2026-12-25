@@ -210,6 +210,8 @@ async function startMain() {
   });
   draw();
   void update.check();
+  // Çarpı programı kapatmadığı için günlerce açık kalabilir.
+  setInterval(() => void update.check(), 6 * 60 * 60 * 1000);
   // Her açılışta yeni patch var mı bakılır; varsa sekmede işaret çıkar.
   void loadPatches().then(() => tab !== "patches" && draw(), () => {});
   // Yeni lig açılınca adının ekranda tanınması için liste her açılışta yenilenir.

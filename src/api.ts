@@ -46,12 +46,16 @@ export interface ExchangeResult {
 }
 
 export type Summary = Partial<Record<"FullDPS" | "CombinedDPS" | "MinionDPS" | "TotalEHP" | "Life" | "EnergyShield" | "Mana" | "Armour" | "Evasion" | "Spirit"
-  | "FireResist" | "ColdResist" | "LightningResist" | "ChaosResist", number | null>>;
+  | "FireResist" | "ColdResist" | "LightningResist" | "ChaosResist", number | null>> & {
+  /** Birlikte hesaplanan yetenekler; tek yetenek seçiliyse yoktur */
+  skills?: Array<{ name: string; dps: number | null }>;
+};
 export interface Character {
   class: string;
   ascendancy: string;
   level: number;
-  skill: number;
+  /** Hesaba katılan yeteneklerin sıraları */
+  chosen: number[];
   skillName?: string;
   skills: Array<{ index: number; label: string }>;
   items: Array<{ slot: string; name: string; rarity: string }>;
@@ -106,7 +110,8 @@ export interface TreeNode {
 }
 /** Çizgiler: iki pasifin kimliği, yaysa dairenin ortası da */
 export interface TreeData { nodes: TreeNode[]; edges: Array<[number, number, number?, number?]> }
-export interface SupportChange extends Suggestion { gem: string; about?: string; replaced?: string; lineage?: true }
+/** skill: birkaç yetenek seçiliyse support hangisine takılacak */
+export interface SupportChange extends Suggestion { gem: string; skill?: string; about?: string; replaced?: string; lineage?: true }
 export interface ItemChange extends Suggestion { slots: string[]; affix: "Prefix" | "Suffix"; lines: string[] }
 /** Önerilen özelliğin pazarda aranması: hangi yuvalar için, hangi satırlar */
 export interface Wanted { lines: string[]; slots: string[]; equipped: Record<string, string>; level: number }
@@ -137,7 +142,7 @@ export const api = {
   openPob2: () => invoke<boolean>("open_pob2"),
   downloadPob2: () => invoke<void>("download_pob2"),
   followBuild: (path: string) => invoke<Character>("follow_build", { path }),
-  buildSkill: (skill: number) => invoke<Character>("set_build_skill", { skill }),
+  buildSkills: (skills: number[]) => invoke<Character>("set_build_skills", { skills }),
   removeBuild: () => invoke<void>("remove_build"),
   compare: (item: string) => invoke<Comparison | null>("compare_item", { item }),
   improve: <P extends keyof Improvements>(part: P, goal: Goal) => invoke<Improvements[P]>("improve_build", { part, goal }),

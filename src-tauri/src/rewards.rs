@@ -58,7 +58,7 @@ pub struct Prices {
     tried: u64,
     updated: u64,
     items: HashMap<String, Price>,
-    /// Skill gem'lerinin trade sitesindeki fiyatı ("Hollow Shell 20"). İlan yoksa değer 0'dır.
+    /// Gem'lerin trade sitesindeki fiyatı ("Hollow Shell 20"; support ve seviyesi yazmayanlarda yalnızca ad). İlan yoksa değer 0'dır.
     skills: HashMap<String, Price>,
 }
 
@@ -172,13 +172,13 @@ impl Prices {
                 let skill = row.skill();
                 let price = match &skill {
                     Some(skill) => self.skills.get(&skill.key()).filter(|p| now.saturating_sub(p.at) < TOO_OLD),
-                    None if row.level.is_some() => None,
+                    None if row.kind != Kind::Item => None,
                     None => self.find(&row.name, now),
                 };
                 let pending = skill.is_some() && price.is_none();
                 let price = price.filter(|p| p.divine > 0.0);
                 let divine = price.map(|p| p.divine * row.amount.unwrap_or(1) as f64);
-                Row { y: row.y, amount: row.amount, exalted: divine.map(|d| d * self.exalted), divine, thin: price.is_some_and(|p| p.thin), pending }
+                Row { y: row.y, amount: row.amount, exalted: divine.map(|d| d * self.exalted), divine, thin: price.is_some_and(|p| p.thin || row.kind == Kind::AnySkill), pending }
             })
             .collect();
         Some(rows)
@@ -228,26 +228,29 @@ fn read_rates(data: &Value) -> Option<HashMap<String, f64>> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Skill {
     name: String,
-    level: u32,
+    /// Support'larda ve seviyesi yazmayan skill'lerde boştur.
+    level: Option<u32>,
 }
 
 impl Skill {
     fn key(&self) -> String {
-        format!("{} {}", self.name, self.level)
+        self.level.map_or_else(|| self.name.clone(), |level| format!("{} {level}", self.name))
     }
 }
 
-/// Skill'in bu seviyedeki en ucuz ilanlarının fiyatları. Bir arama ve bir ilan isteği gönderir.
+/// Gem'in (seviyesi biliniyorsa o seviyedeki) en ucuz ilanlarının fiyatları. Bir arama ve bir ilan isteği gönderir.
 pub async fn offers(trade: &Trade, league: &str, skill: &Skill) -> Result<Vec<(f64, String)>, TradeError> {
-    let body = json!({
+    let mut body = json!({
         "query": {
             "status": { "option": "securable" },
             "type": skill.name,
             "stats": [{ "type": "and", "filters": [] }],
-            "filters": { "misc_filters": { "filters": { "gem_level": { "min": skill.level, "max": skill.level } } } },
         },
         "sort": { "price": "asc" },
     });
+    if let Some(level) = skill.level {
+        body["query"]["filters"] = json!({ "misc_filters": { "filters": { "gem_level": { "min": level, "max": level } } } });
+    }
     let found = trade.search(league, &body).await?;
     let ids: Vec<String> = found["result"].as_array().into_iter().flatten().filter_map(|id| id.as_str().map(str::to_owned)).take(10).collect();
     if ids.is_empty() {
@@ -261,19 +264,34 @@ pub async fn offers(trade: &Trade, league: &str, skill: &Skill) -> Result<Vec<(f
     Ok(prices.collect())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Kind {
+    /// "3x Regal Orb"
+    Item,
+    /// "Skill Level 20: …"; seviye okunamadıysa 0.
+    Skill(u32),
+    /// "Skill: …". Ödülün seviyesi yazmaz; fiyat her seviyedeki ilanlardan gelir ve kesin sayılmaz.
+    AnySkill,
+    /// "Support: …"
+    Support,
+}
+
 /// Ekrandan okunan ödül satırı.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {
     y: i32,
     amount: Option<u32>,
     name: String,
-    /// Yalnızca "Skill Level N: …" satırlarında; okunamadıysa 0.
-    level: Option<u32>,
+    kind: Kind,
 }
 
 impl Found {
     fn skill(&self) -> Option<Skill> {
-        let level = self.level.filter(|level| (1..=40).contains(level))?;
+        let level = match self.kind {
+            Kind::Skill(level) if (1..=40).contains(&level) => Some(level),
+            Kind::AnySkill | Kind::Support => None,
+            _ => return None,
+        };
         Some(Skill { name: closest(&self.name, GEMS.iter())?.clone(), level })
     }
 }
@@ -377,8 +395,8 @@ fn rows(lines: &[Line], height: i32) -> Vec<Found> {
         // Ödül yazıları panelin sağ kenarına yaslıdır.
         .filter(|line| 2.0 * line.x - line.left > 0.9)
         .filter_map(|line| {
-            let (amount, name, level) = parse(&line.text)?;
-            Some(Found { y: (line.y * height as f32) as i32, amount, name, level })
+            let (amount, name, kind) = parse(&line.text)?;
+            Some(Found { y: (line.y * height as f32) as i32, amount, name, kind })
         })
         .collect();
     found.sort_by_key(|row| row.y);
@@ -386,12 +404,19 @@ fn rows(lines: &[Line], height: i32) -> Vec<Found> {
 }
 
 /// "3x Regal Orb" → (3, "Regal Orb"). Sayı okunamadıysa boş, satır ödül değilse None.
-/// "Skill Level 20: Hollow Shell" → (1, "Hollow Shell", 20).
-fn parse(text: &str) -> Option<(Option<u32>, String, Option<u32>)> {
-    if let Some((head, name)) = text.split_once(':') {
-        let (skill, level) = key(head);
-        if let Some(level) = level.filter(|_| skill.len() <= 8 && skill.ends_with("ill") && has_name(name)) {
-            return Some((Some(1), name.trim().into(), Some(level.parse().unwrap_or(0))));
+/// "Skill Level 20: Hollow Shell", "Skill: Grim Pillars" ve "Support: Scouring Flame" satırlarında sayı 1'dir.
+fn parse(text: &str) -> Option<(Option<u32>, String, Kind)> {
+    if let Some((head, name)) = text.split_once(':').filter(|(_, name)| has_name(name)) {
+        let (word, level) = key(head);
+        let skill = word.len() <= 8 && word.ends_with("ill");
+        let kind = match level {
+            Some(level) if skill => Some(Kind::Skill(level.parse().unwrap_or(0))),
+            None if skill => Some(Kind::AnySkill),
+            None if distance("support", &word) <= 2 => Some(Kind::Support),
+            _ => None,
+        };
+        if let Some(kind) = kind {
+            return Some((Some(1), name.trim().into(), kind));
         }
     }
     // Rune simgeleri de yazı sanılıp satırın başına eklenebilir: "(9) 1x Saqawal's Rune of Memory".
@@ -402,7 +427,7 @@ fn parse(text: &str) -> Option<(Option<u32>, String, Option<u32>)> {
         if count.is_empty() || count.len() > 3 || count.chars().any(char::is_alphabetic) || !has_name(name) {
             return None;
         }
-        Some((count.parse().ok().filter(|n| *n > 0), name.into(), None))
+        Some((count.parse().ok().filter(|n| *n > 0), name.into(), Kind::Item))
     })
 }
 
@@ -469,15 +494,18 @@ mod tests {
 
     #[test]
     fn parses_reward_rows() {
-        assert_eq!(parse("3x Regal Orb"), Some((Some(3), "Regal Orb".into(), None)));
-        assert_eq!(parse("Ix Rune of the Hunt"), Some((Some(1), "Rune of the Hunt".into(), None)));
-        assert_eq!(parse("10 x Regal Orb"), Some((Some(10), "Regal Orb".into(), None)));
-        assert_eq!(parse("?x Regal Orb"), Some((None, "Regal Orb".into(), None)));
+        assert_eq!(parse("3x Regal Orb"), Some((Some(3), "Regal Orb".into(), Kind::Item)));
+        assert_eq!(parse("Ix Rune of the Hunt"), Some((Some(1), "Rune of the Hunt".into(), Kind::Item)));
+        assert_eq!(parse("10 x Regal Orb"), Some((Some(10), "Regal Orb".into(), Kind::Item)));
+        assert_eq!(parse("?x Regal Orb"), Some((None, "Regal Orb".into(), Kind::Item)));
         assert_eq!(parse("Runeshape Combinations"), None);
         assert_eq!(parse("Exalted Orb"), None);
         assert_eq!(parse("1x 25"), None);
-        assert_eq!(parse("(9) IX Saqawal's Rune of Memory"), Some((Some(1), "Saqawal's Rune of Memory".into(), None)));
-        assert_eq!(parse("Skill Level 20: Hollow Shell"), Some((Some(1), "Hollow Shell".into(), Some(20))));
+        assert_eq!(parse("(9) IX Saqawal's Rune of Memory"), Some((Some(1), "Saqawal's Rune of Memory".into(), Kind::Item)));
+        assert_eq!(parse("Skill Level 20: Hollow Shell"), Some((Some(1), "Hollow Shell".into(), Kind::Skill(20))));
+        assert_eq!(parse("Skill: Grim Pillars"), Some((Some(1), "Grim Pillars".into(), Kind::AnySkill)));
+        assert_eq!(parse("(9) Support: Scouring Flame"), Some((Some(1), "Scouring Flame".into(), Kind::Support)));
+        assert_eq!(parse("Trade: Scouring Flame"), None);
         assert_eq!(parse("Monster Level: 65"), None);
         assert_eq!(parse("Required Level 20: Strength"), None);
     }
@@ -500,7 +528,7 @@ mod tests {
 
     #[test]
     fn prices_the_whole_row() {
-        let found = [Found { y: 5, amount: Some(3), name: "Regal Orb".into(), level: None }, Found { y: 9, amount: Some(1), name: "Unknown Thing".into(), level: None }];
+        let found = [Found { y: 5, amount: Some(3), name: "Regal Orb".into(), kind: Kind::Item }, Found { y: 9, amount: Some(1), name: "Unknown Thing".into(), kind: Kind::Item }];
         let rows = prices().price(&found, 1000).unwrap();
         assert!((rows[0].exalted.unwrap() - 9.0).abs() < 1e-9);
         assert!(!rows[0].thin && rows[1].exalted.is_none());
@@ -509,12 +537,12 @@ mod tests {
     #[test]
     fn prices_skills_from_offers() {
         let path = std::env::temp_dir().join(format!("poe2-asistan-odul-{}.json", std::process::id()));
-        let row = |name: &str, level| Found { y: 5, amount: Some(1), name: name.into(), level: Some(level) };
+        let row = |name: &str, level| Found { y: 5, amount: Some(1), name: name.into(), kind: Kind::Skill(level) };
         let found = [row("Hollow Shel1", 20), row("Not A Gem Name", 20), row("Rain of Blades", 0)];
         let mut p = Prices { chaos: 25.0, ..prices() };
         assert_eq!(p.price(&found, 1000).unwrap().iter().map(|r| r.pending).collect::<Vec<_>>(), [true, false, false]);
         let skill = p.next_skill(&found, 1000).unwrap();
-        assert_eq!(skill, Skill { name: "Hollow Shell".into(), level: 20 });
+        assert_eq!(skill, Skill { name: "Hollow Shell".into(), level: Some(20) });
         let offers = [(3.0, "exalted"), (1.0, "chaos"), (0.02, "divine"), (1.0, "mirror")].map(|(n, c)| (n, c.to_string()));
         p.add_skill("Other", &skill, &offers, 1000, &path);
         assert!(p.skills.is_empty());
@@ -532,6 +560,24 @@ mod tests {
     }
 
     #[test]
+    fn prices_supports_and_skills_without_a_level() {
+        let path = std::env::temp_dir().join(format!("poe2-asistan-support-{}.json", std::process::id()));
+        let row = |name: &str, kind| Found { y: 5, amount: Some(1), name: name.into(), kind };
+        let found = [row("Grim Pillars", Kind::Skill(20)), row("Scouring Flame", Kind::Support), row("Grim Pillars", Kind::AnySkill)];
+        let mut p = prices();
+        let offers = vec![(3.0, "exalted".to_string()); FEW_OFFERS];
+        // Her satır sırayla aranır; aynı gem'in seviyeli ve seviyesiz fiyatı ayrıdır.
+        for key in ["Grim Pillars 20", "Scouring Flame", "Grim Pillars"] {
+            let skill = p.next_skill(&found, 1000).unwrap();
+            assert_eq!(skill.key(), key);
+            p.add_skill("", &skill, &offers, 1000, &path);
+        }
+        assert!(p.next_skill(&found, 1000).is_none());
+        assert_eq!(p.price(&found, 1000).unwrap().iter().map(|r| (r.pending, r.thin)).collect::<Vec<_>>(), [(false, false), (false, false), (false, true)]);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn reads_currency_rates() {
         let data = json!({ "core": { "primary": "divine", "rates": { "exalted": 200.0 } }, "lines": [{ "id": "regal", "primaryValue": 0.001 }, { "id": "x", "primaryValue": 0.0 }] });
         let rates = read_rates(&data).unwrap();
@@ -545,7 +591,7 @@ mod tests {
     fn live_skill() {
         let trade = Trade::new();
         assert!(trade.has_spare());
-        let skill = Skill { name: "Voltaic Barrier".into(), level: 20 };
+        let skill = Skill { name: "Voltaic Barrier".into(), level: Some(20) };
         let offers = tauri::async_runtime::block_on(offers(&trade, "Conquerors of Wraeclast", &skill)).unwrap();
         println!("{offers:?} {}", trade.has_spare());
         assert!(!offers.is_empty());
@@ -604,7 +650,7 @@ mod tests {
         }
     }
 
-    /// Kaydedilmiş ham BGRA görüntü: SHOT=dosya SHOT_SIZE=2560x1440 GAME=1440 cargo test --release reads_a_shot -- --ignored --nocapture
+    /// Kaydedilmiş ham BGRA görüntü: SHOT=dosya SHOT_SIZE=2560x1440 GAME=1440 ROWS=7 cargo test --release reads_a_shot -- --ignored --nocapture
     #[test]
     #[ignore]
     fn reads_a_shot() {
@@ -622,13 +668,14 @@ mod tests {
         for (row, price) in found.iter().zip(prices.price(&found, now()).unwrap()) {
             println!("{row:?} {price:?}");
         }
-        assert_eq!(found.len(), 7);
+        let rows: usize = std::env::var("ROWS").unwrap().parse().unwrap();
+        assert_eq!(found.len(), rows);
         // Panel açıkken yalnızca kendi şeridi alınır; alan her turda daralıp kaymamalı.
         let (mut x, mut w) = (panel.x, panel.w);
         for _ in 0..10 {
             let strip = crop(&shot, Rect { x, y: 0, w, h });
             let at = find_panel(&strip, std::env::var("GAME").unwrap().parse().unwrap()).unwrap();
-            assert_eq!(read(&crop(&strip, at)).len(), 7);
+            assert_eq!(read(&crop(&strip, at)).len(), rows);
             (x, w) = (x + at.x, at.w);
         }
         println!("şerit: {x} {w}");

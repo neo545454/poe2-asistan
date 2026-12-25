@@ -3,7 +3,7 @@ import { loadDescriptions } from "../core/data";
 import { dps, slotName } from "../core/stats";
 import { toTurkish } from "../core/turkish";
 import { type Key, t } from "../i18n";
-import { buildError, details, verdict } from "./compare";
+import { buildError, details, skillGains, verdict } from "./compare";
 import { type Change, costView } from "./cost";
 import { h } from "./dom";
 import { inLanguage } from "./language";
@@ -190,6 +190,7 @@ function combined(result: Applied, names: string[], work: Work) {
   return h("section", { className: "together" }, h("h3", {}, t("togetherTitle")),
     h("div", { className: "comparison" },
       h("div", { className: "verdict" }, verdict(t("dpsLabel"), ...dps(result.before, result.after)), verdict(t("ehpLabel"), result.before.TotalEHP, result.after.TotalEHP)),
+      skillGains(result),
       ...result.problems.map((problem) => h("p", { className: "down" }, t(`p_${problem}`))),
       result.points !== 0 && h("p", {}, result.points > 0 ? t("needPoints", { n: result.points }) : t("freePoints", { n: -result.points })),
       !!result.attributes && h("p", { className: "note" }, t("attributeNodes", { n: result.attributes.count, a: result.attributes.name })),
@@ -222,7 +223,7 @@ function row(change: Change, name: string, title: Array<Node | string | false>, 
   const box = h("input", { type: "checkbox", ariaLabel: t("select", { g: name }), checked: !!run?.chosen.has(change), onchange: () => choose(change, name, box.checked) });
   boxes.set(change, box);
   return h("li", { className: "choice" }, box, h("details", {},
-    h("summary", {}, h("span", { className: "what" }, ...title),
+    h("summary", {}, h("span", { className: "what" }, ...title, skillGains(change)),
       h("span", { className: "gain" }, verdict(t("dpsLabel"), ...dps(change.before, change.after)), verdict(t("ehpLabel"), change.before.TotalEHP, change.after.TotalEHP))),
     ...more, h("div", { className: "comparison" }, details(change))));
 }
@@ -239,7 +240,7 @@ const passive = (change: PassiveChange, number?: number) => row(change, change.t
   change.add.length > 0 && nodes("take", change.add));
 
 const support = (change: SupportChange) => row(change, change.gem,
-  [h("strong", {}, change.gem), h("small", {}, change.replaced ? t("insteadOf", { g: change.replaced }) : t("emptySocket")), !!change.lineage && h("span", { className: "badge" }, t("lineage"))],
+  [h("strong", {}, change.gem), !!change.skill && h("small", {}, t("forSkill", { s: change.skill })), h("small", {}, change.replaced ? t("insteadOf", { g: change.replaced }) : t("emptySocket")), !!change.lineage && h("span", { className: "badge" }, t("lineage"))],
   !!change.about && h("p", { className: "sub" }, ...line(change.about)));
 
 const item = (change: ItemChange, find: (change: ItemChange) => void) => row(change, change.lines.join(" / "),

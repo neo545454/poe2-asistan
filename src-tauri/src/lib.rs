@@ -162,8 +162,8 @@ async fn follow_build(app: State<'_, App>, path: String) -> Result<Value, Value>
 }
 
 #[tauri::command]
-async fn set_build_skill(app: State<'_, App>, skill: u32) -> Result<Value, Value> {
-    app.build.skill(skill).await
+async fn set_build_skills(app: State<'_, App>, skills: Vec<u32>) -> Result<Value, Value> {
+    app.build.skills(skills).await
 }
 
 #[tauri::command]
@@ -304,6 +304,16 @@ fn announce_update(handle: AppHandle) {
 /// Program dosyasının değişme zamanı. Dosya bir an yoksa (derleme, kurulum) boş döner.
 fn exe_time() -> Option<std::time::SystemTime> {
     std::env::current_exe().ok()?.metadata().ok()?.modified().ok()
+}
+
+/// Bu sürüm bu bilgisayarda ilk kez mi açılıyor? Açılan sürüm dosyaya yazılır.
+fn is_new_version(file: &std::path::Path, version: &str) -> bool {
+    if std::fs::read_to_string(file).is_ok_and(|last| last.trim() == version) {
+        return false;
+    }
+    let _ = file.parent().map(std::fs::create_dir_all);
+    let _ = std::fs::write(file, version);
+    true
 }
 
 fn hide_popup(handle: &AppHandle) {
@@ -655,7 +665,7 @@ pub fn run() {
             follow_build,
             open_pob2,
             download_pob2,
-            set_build_skill,
+            set_build_skills,
             remove_build,
             compare_item,
             improve_build,
@@ -713,8 +723,9 @@ pub fn run() {
                 })
                 .build(app)?;
 
-            // Program arka planda başlar. İlk kurulumda çalıştığı görülsün diye pencere bir kez açılır.
-            if first_run {
+            // Program arka planda başlar. İlk kurulumdan ve güncellemeden sonra çalıştığı görülsün diye pencere bir kez açılır.
+            let updated = is_new_version(&app.path().app_config_dir()?.join("version.txt"), &app.package_info().version.to_string());
+            if first_run || updated {
                 show_main(app.handle());
             }
             let handle = app.handle().clone();
@@ -726,13 +737,13 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Ana pencerenin çarpısı programı tamamen kapatır; oyundaki pencerenin çarpısı yalnızca onu gizler.
+            // Çarpı pencereyi yalnızca gizler. Program saatin yanındaki simgede çalışmayı sürdürür, oradaki Çıkış ile kapanır.
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 if window.label() == "popup" {
                     hide_popup(window.app_handle());
                 } else {
-                    window.app_handle().exit(0);
+                    let _ = window.hide();
                 }
             }
             // Oyuna tıklanınca fiyat ve Türkçe penceresi kapanır; tarayıcıya geçince açık kalır.
@@ -749,4 +760,19 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("program başlatılamadı");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn window_opens_once_after_an_update() {
+        let dir = std::env::temp_dir().join(format!("poe2-asistan-version-{}", std::process::id()));
+        let file = dir.join("version.txt");
+        assert!(is_new_version(&file, "0.4.1"));
+        assert!(!is_new_version(&file, "0.4.1"));
+        assert!(is_new_version(&file, "0.5.0"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

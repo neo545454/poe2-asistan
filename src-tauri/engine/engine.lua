@@ -62,11 +62,27 @@ local function fail(code) error({ code = code }, 0) end
 local function need_build() if not build.calcsTab or not build.calcsTab.mainOutput or not build.loaded_code then fail("no_build") end end
 
 
+-- Birlikte hesaplanan yeteneklerin adları; karakter açılınca doldurulur.
+local counted = {}
+local function is_total(name) return name:find("^Best .+ DPS$") or name:find("^Full .+ DPS$") or name == "Necrotic Poison DPS" end
+-- Support'ların tetiklediği ek yetenekler PoB2'nin toplamına sürekli kullanılıyormuş gibi girer. Yanıltmasın diye yalnızca seçilenler sayılır.
+local function full_dps(output)
+	local total = output.FullDPS
+	if not total or not next(counted) then return total end
+	for _, entry in ipairs(output.SkillDPS or {}) do
+		local name = plain(entry.name)
+		local owner = is_total(name) and entry.source and entry.source ~= "" and plain(entry.source) or name
+		if not is_total(owner) and not counted[owner] then total = total - entry.dps * (entry.count or 1) end
+	end
+	return math.max(total, 0)
+end
+
 -- PoB'daki CompareStatList ile aynı kurallar; metin yerine sayıları döndürür.
 local function differences(list, stats, actor, before, after, minion)
 	for _, stat in ipairs(stats) do
 		if stat.stat and not stat.childStat and stat.stat ~= "SkillDPS" and (not stat.flag or actor.mainSkill.activeEffect.statSet.skillFlags[stat.flag]) then
 			local new, old = after[stat.stat] or 0, before[stat.stat] or 0
+			if stat.stat == "FullDPS" then new, old = full_dps(after) or 0, full_dps(before) or 0 end
 			local diff = new - old
 			if stat.stat == "FullDPS" and not after[stat.stat] then diff = 0 end
 			if (diff > 0.001 or diff < -0.001) and (not stat.condFunc or stat.condFunc(new, after) or stat.condFunc(old, before)) then
@@ -79,9 +95,27 @@ local function differences(list, stats, actor, before, after, minion)
 end
 
 local SUMMARY = { "FullDPS", "CombinedDPS", "TotalEHP", "Life", "EnergyShield", "Mana", "FireResist", "ColdResist", "LightningResist", "ChaosResist", "Armour", "Evasion", "Spirit" }
+-- Birlikte hesaplanan yeteneklerin tek tek vuruş DPS'i. PoB2 aynı listeye toplamları (zehir, yanma) ve tetiklenen yetenekleri de ekler.
+local function skill_dps(output)
+	local list, found = {}, {}
+	for _, entry in ipairs(output.SkillDPS or {}) do
+		local name = plain(entry.name)
+		if counted[name] then
+			if not found[name] then
+				found[name] = { name = name, dps = 0 }
+				list[#list + 1] = found[name]
+			end
+			found[name].dps = found[name].dps + entry.dps * (entry.count or 1)
+		end
+	end
+	return list
+end
 local function summary(output)
 	local result = {}
 	for _, stat in ipairs(SUMMARY) do result[stat] = output[stat] end
+	result.FullDPS = full_dps(output)
+	local skills = skill_dps(output)
+	if #skills > 1 then result.skills = setmetatable(skills, { __jsontype = "array" }) end
 	if output.Minion then result.MinionDPS = output.Minion.CombinedDPS end
 	return result
 end
@@ -100,6 +134,16 @@ local function skill_name()
 	return skill and skill.activeEffect and skill.activeEffect.grantedEffect.name
 end
 
+-- Hesaba katılan yetenekler: PoB2'de "Include in Full DPS" işaretliler, hiçbiri işaretli değilse ana yetenek.
+local function chosen_groups()
+	local list = {}
+	for index, group in ipairs(build.skillsTab.socketGroupList) do
+		if group.includeInFullDPS and group.enabled ~= false then list[#list + 1] = index end
+	end
+	if #list == 0 then list[1] = build.mainSocketGroup end
+	return setmetatable(list, { __jsontype = "array" })
+end
+
 local function character()
 	local skills = {}
 	for index, group in ipairs(build.skillsTab.socketGroupList) do
@@ -112,23 +156,42 @@ local function character()
 		if item and not slot.inactive then items[#items + 1] = { slot = slot.slotName, name = plain(item.name), rarity = item.rarity } end
 	end
 	return { class = build.spec.curClassName, ascendancy = build.spec.curAscendClassName, level = build.characterLevel,
-		skill = build.mainSocketGroup, skillName = skill_name(), skills = skills, items = items, stats = summary(build.calcsTab.mainOutput) }
+		chosen = chosen_groups(), skillName = skill_name(), skills = skills, items = items, stats = summary(build.calcsTab.mainOutput) }
 end
 
 local commands = {}
 -- Açık karakterin XML'i ve seçili yeteneği; denemeden sonra buna dönülür.
 local source
 
-local function open_build(xml, skill)
+-- Seçilen her grubun ana yeteneği sayılır.
+local function count_chosen()
+	counted = {}
+	for _, group in ipairs(build.skillsTab.socketGroupList) do
+		local skill = group.includeInFullDPS and group.enabled ~= false and group.displaySkillList and group.displaySkillList[group.mainActiveSkill or 1]
+		if skill then counted[plain(build.calcsTab.calcs.getActiveSkillDisplayName(skill))] = true end
+	end
+end
+
+-- chosen: hesaplanacak yeteneklerin sıraları. Boşsa kayıttaki seçim kalır.
+local function open_build(xml, chosen)
 	build.loaded_code = nil
 	loadBuildFromXML(xml, "Asistan")
 	if not build.calcsTab or not build.calcsTab.mainOutput or not build.calcsTab.mainOutput.Life then fail("bad_code") end
 	build.loaded_code = true
-	if skill and build.skillsTab.socketGroupList[skill] and skill ~= build.mainSocketGroup then
-		build.mainSocketGroup = skill
+	counted = {}
+	local groups, wanted, first = build.skillsTab.socketGroupList, {}, nil
+	-- Eski sürümler tek sayı kaydediyordu.
+	for _, index in ipairs(type(chosen) == "table" and chosen or { chosen }) do
+		if groups[index] then wanted[index], first = true, first or index end
+	end
+	if first then
+		local several = next(wanted, next(wanted)) ~= nil
+		for index, group in ipairs(groups) do group.includeInFullDPS = several and wanted[index] or false end
+		build.mainSocketGroup = first
 		build.buildFlag = true
 		runCallback("OnFrame")
 	end
+	count_chosen()
 end
 
 function commands.load(request)
@@ -200,17 +263,27 @@ local GOALS = { balanced = { 1, 1 }, dps = { 1, 0.25 }, ehp = { 0.25, 1 } }
 local MAX_PATH, MAX_SHOWN, MAX_SUPPORTS = 6, 8, 5
 
 local function damage(output)
-	if output.FullDPS and output.FullDPS > 0 then return output.FullDPS end
+	local full = full_dps(output)
+	if full and full > 0 then return full end
 	return (output.CombinedDPS or 0) + (output.Minion and output.Minion.CombinedDPS or 0)
 end
 local function ratio(new, old)
 	if not old or old <= 0 or old == math.huge or not new or new == math.huge then return 1 end
 	return math.max(new / old, 0.01)
 end
+-- Birkaç yetenek seçiliyse yalnızca toplama bakılmaz: DPS'i yüksek olan ötekileri gölgelemesin diye her birinin kendi artışı da sayılır.
+local function damage_gain(output, base)
+	local total, old = math.log(ratio(damage(output), damage(base))), skill_dps(base)
+	if #old < 2 then return total end
+	local new, sum = {}, 0
+	for _, skill in ipairs(skill_dps(output)) do new[skill.name] = skill.dps end
+	for _, skill in ipairs(old) do sum = sum + math.log(ratio(new[skill.name] or 0, skill.dps)) end
+	return (total + sum / #old) / 2
+end
 local function scorer(goal, base)
 	local weight = GOALS[goal] or GOALS.balanced
 	return function(output)
-		return weight[1] * math.log(ratio(damage(output), damage(base))) + weight[2] * math.log(ratio(output.TotalEHP, base.TotalEHP))
+		return weight[1] * damage_gain(output, base) + weight[2] * math.log(ratio(output.TotalEHP, base.TotalEHP))
 	end
 end
 
@@ -390,13 +463,15 @@ end
 -- Aynı aileden iki support bir yetenekte birlikte çalışmaz.
 local function same_family(a, b) return a.id == b.id or a.gemFamily and a.gemFamily == b.gemFamily end
 
-function improve.supports(calc, base, score)
-	local tab, group = build.skillsTab, build.skillsTab.socketGroupList[build.mainSocketGroup]
-	local active, list, used, result = {}, group and group.gemList or {}, {}, {}
+-- Bir yeteneğin support'ları; bulunanlar result ve kept listelerine eklenir.
+local function group_supports(number, several, calc, base, score, goal, result, kept)
+	local tab, group = build.skillsTab, build.skillsTab.socketGroupList[number]
+	local active, list, used = {}, group and group.gemList or {}, {}
 	for _, skill in ipairs(build.calcsTab.mainEnv.player.activeSkillList) do
 		if group and skill.socketGroup == group and skill.activeEffect then active[#active + 1] = skill end
 	end
-	if not active[1] then return { supports = best(result) } end
+	if not active[1] then return end
+	local skill_label = several and plain(group.displayLabel) or nil
 	local supports = {}
 	for index, gem in ipairs(list) do
 		if gem.gemData and gem.gemData.grantedEffect.support and gem.enabled then supports[#supports + 1] = index end
@@ -404,25 +479,26 @@ function improve.supports(calc, base, score)
 	for _, other in ipairs(tab.socketGroupList) do
 		for _, gem in ipairs(other.gemList) do if gem.gemData then used[gem.gemData.id] = (used[gem.gemData.id] or 0) + 1 end end
 	end
-	local function try(index, gem)
+	local function try(index, gem, quick)
 		local old = list[index]
 		if gem then list[index] = gem else table.remove(list, index) end
 		tab:ProcessSocketGroup(group)
-		local ok, output = pcall(calc)
+		local ok, output = pcall(calc, nil, quick, quick and { fullDPSOnly = true } or nil)
 		if gem then list[index] = old else table.insert(list, index, old) end
 		tab:ProcessSocketGroup(group)
 		if not ok then error(output, 0) end
 		return output
 	end
 	-- Sökülünce değer kaybettirmeyen support'un işini (ek mermi, süre, bekleme) PoB2 ölçmüyordur; değiştirilmesi önerilmez.
-	local places, kept = {}, {}
+	local places = {}
 	for _, index in ipairs(supports) do
 		if score(try(index)) < -0.0005 then places[#places + 1] = { index = index, gem = list[index] } else kept[#kept + 1] = list[index].gemData.name end
 	end
 	-- Item'ın verdiği yeteneğin kaç yuvası olduğu bilinmez; onda yalnızca takılı olanlar değiştirilir.
 	if #supports < MAX_SUPPORTS and not group.source then places[#places + 1] = { index = #list + 1 } end
 
-	local tops = {}
+	-- Birkaç yetenekte her deneme uzun sürer: önce yalnızca hasara bakılır, en iyiler baştan hesaplanır.
+	local quick, candidates = several and goal ~= "ehp", {}
 	for id, data in pairs(build.data.gems) do
 		local effect = data.grantedEffect
 		local level = effect.levels and effect.levels[1] and effect.levels[1].levelRequirement or 1
@@ -438,19 +514,38 @@ function improve.supports(calc, base, score)
 					if index ~= place.index and same_family(data, list[index].gemData) then clash = true end
 				end
 				if not clash and not (place.gem and place.gem.gemData.id == id) then
-					local output = try(place.index, support_gem(id))
-					local gain = score(output)
-					if gain > 0.0005 and playable(output, base) and (not tops[id] or gain > tops[id].rank) then
-						tops[id] = { rank = gain, key = id, base = base, output = output,
-							show = { gem = data.name, about = plain(effect.description), replaced = place.gem and place.gem.gemData.name, lineage = effect.isLineage and true or nil,
-								apply = { kind = "support", gem = id, index = place.gem and place.index or nil } } }
-					end
+					candidates[#candidates + 1] = { id = id, place = place, gain = quick and score(try(place.index, support_gem(id), true)) or 0 }
 				end
 			end
 		end
 	end
+	if quick then
+		table.sort(candidates, function(a, b)
+			if a.gain ~= b.gain then return a.gain > b.gain end
+			if a.id ~= b.id then return a.id < b.id end
+			return a.place.index < b.place.index
+		end)
+	end
+	local tops = {}
+	for i = 1, quick and math.min(30, #candidates) or #candidates do
+		local id, place = candidates[i].id, candidates[i].place
+		if not quick or candidates[i].gain > 0.0005 then
+			local data, output = build.data.gems[id], try(place.index, support_gem(id))
+			local gain = score(output)
+			if gain > 0.0005 and playable(output, base) and (not tops[id] or gain > tops[id].rank) then
+				tops[id] = { rank = gain, key = id .. number, base = base, output = output,
+					show = { gem = data.name, about = plain(data.grantedEffect.description), replaced = place.gem and place.gem.gemData.name, lineage = data.grantedEffect.isLineage and true or nil, skill = skill_label,
+						apply = { kind = "support", gem = id, group = number, index = place.gem and place.index or nil } } }
+			end
+		end
+	end
 	for _, entry in pairs(tops) do result[#result + 1] = entry end
-	return { supports = best(result), kept = setmetatable(kept, { __jsontype = "array" }) }
+end
+
+function improve.supports(calc, base, score, goal)
+	local chosen, result, kept = chosen_groups(), {}, {}
+	for _, number in ipairs(chosen) do group_supports(number, #chosen > 1, calc, base, score, goal, result, kept) end
+	return { supports = best(result, #chosen > 1 and 12 or nil), kept = setmetatable(kept, { __jsontype = "array" }) }
 end
 
 -- Takılı item'ın oyunun kopyaladığı biçimdeki metni; pazar araması bundan kurulur.
@@ -548,7 +643,7 @@ function commands.improve(request)
 	local run = improve[request.part]
 	if not run then fail("engine") end
 	local calc, base = build.calcsTab:GetMiscCalculator()
-	return run(calc, base, scorer(request.goal, base))
+	return run(calc, base, scorer(request.goal, base), request.goal)
 end
 
 local function array(list) return setmetatable(list, { __jsontype = "array" }) end
@@ -652,9 +747,12 @@ function apply.passive(changes, skipped, goal, base)
 end
 
 function apply.support(changes, skipped)
-	local tab, group = build.skillsTab, build.skillsTab.socketGroupList[build.mainSocketGroup]
-	local list, changed = group and group.gemList or {}, {}
+	local tab, changes_by_group = build.skillsTab, {}
 	for _, change in ipairs(changes) do
+		local number = change.group or build.mainSocketGroup
+		local group = tab.socketGroupList[number]
+		local list, changed = group and group.gemList or {}, changes_by_group[number] or {}
+		changes_by_group[number] = changed
 		local data, count, clash = build.data.gems[change.gem], 0, false
 		for index, gem in ipairs(list) do
 			if gem.gemData and gem.gemData.grantedEffect.support and gem.enabled then

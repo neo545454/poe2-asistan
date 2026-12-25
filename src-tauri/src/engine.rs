@@ -17,7 +17,8 @@ pub const ARGUMENT: &str = "--engine";
 const PACKAGE: &[u8] = include_bytes!("../engine/pob.zip");
 const SCRIPT: &str = include_str!("../engine/engine.lua");
 const IDLE: Duration = Duration::from_secs(10 * 60);
-const TIMEOUT: Duration = Duration::from_secs(60);
+/// Birkaç yetenekle support araması, oyun açıkken yavaş bilgisayarda uzun sürebilir.
+const TIMEOUT: Duration = Duration::from_secs(180);
 /// Yapıştırılan bozuk veya kötü niyetli kod belleği doldurmasın.
 const MAX_CODE: u64 = 20 * 1024 * 1024;
 
@@ -290,6 +291,35 @@ mod tests {
         assert!(result["after"]["TotalEHP"].as_f64() > result["before"]["TotalEHP"].as_f64(), "{result}");
         let loaded = call(&handle, json!({ "cmd": "load", "code": result["code"] }));
         assert!(close(&loaded["ok"]["stats"]["TotalEHP"], &result["after"]["TotalEHP"]), "{loaded}");
+    }
+
+    #[test]
+    fn calculates_several_skills_together() {
+        let (_lua, handle) = start().unwrap();
+        let group = |name: &str| format!(r#"<Skill enabled="true" mainActiveSkill="1"><Gem nameSpec="{name}" level="10" quality="0" enabled="true" count="1"/></Skill>"#);
+        let xml = BUILD.replace("<Tree ", &format!(r#"<Skills activeSkillSet="1"><SkillSet id="1">{}{}{}</SkillSet></Skills><Tree "#, group("Fireball"), group("Spark"), group("Frostbolt")));
+        let load = |skill: Value| call(&handle, json!({ "cmd": "load", "code": xml, "skill": skill }))["ok"].clone();
+        let one = load(json!([2]));
+        assert_eq!((&one["chosen"], &one["skillName"], &one["stats"]["skills"]), (&json!([2]), &json!("Spark"), &Value::Null), "{one}");
+        assert_eq!(load(json!(2)), one, "eski kayıt");
+        let both = load(json!([1, 2]));
+        assert_eq!(both["chosen"], json!([1, 2]));
+        let skills = both["stats"]["skills"].as_array().unwrap();
+        assert_eq!((skills.len(), &skills[0]["name"], &skills[1]["name"]), (2, &json!("Fireball"), &json!("Spark")), "{both}");
+        assert!(skills.iter().all(|s| s["dps"].as_f64() > Some(0.0)) && both["stats"]["FullDPS"].as_f64() > skills[0]["dps"].as_f64());
+        let found = call(&handle, json!({ "cmd": "improve", "part": "supports", "goal": "dps" }));
+        let supports = found["ok"]["supports"].as_array().unwrap();
+        for name in ["Fireball", "Spark"] {
+            assert!(supports.iter().any(|s| s["skill"] == name), "{name}");
+        }
+        // Her yeteneğin en iyi support'u kendi yeteneğine takılır; sonuçta seçim korunur.
+        let picked: Vec<Value> = ["Fireball", "Spark"].iter().map(|name| supports.iter().find(|s| s["skill"] == *name).unwrap()["apply"].clone()).collect();
+        let result = check_apply(&handle, &picked);
+        assert_eq!(result["skipped"], json!([]), "{result}");
+        for i in 0..2 {
+            assert!(result["after"]["skills"][i]["dps"].as_f64() > result["before"]["skills"][i]["dps"].as_f64(), "{result}");
+        }
+        assert_eq!(call(&handle, json!({ "cmd": "load", "code": result["code"] }))["ok"]["chosen"], json!([1, 2]));
     }
 
     /// Gerçek karakterde dener: POB_CHARACTER=character.json cargo test --release real_character -- --ignored --nocapture

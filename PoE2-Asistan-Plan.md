@@ -1,14 +1,14 @@
 # PoE2 Asistan: Proje Planı
 
 **Tarih:** 22 Aralık 2026 (güncelleme: 25 Aralık 2026)
-**Durum:** 1. aşama (0.1.0) ve 2. aşama (0.2.0) bitti. 3. aşama sürüyor. Son yayımlanan sürüm: 0.4.0 (25 Aralık 2026). Ayrıntı: [Nerede kaldık](#nerede-kaldık)
+**Durum:** 1. aşama (0.1.0) ve 2. aşama (0.2.0) bitti. 3. aşama sürüyor. Son yayımlanan sürüm: 0.4.1 (25 Aralık 2026). Ayrıntı: [Nerede kaldık](#nerede-kaldık)
 **Ad:** "PoE2 Asistan" geçici isim.
 
 ## Nerede kaldık
 
 **Sırada**
-1. 0.4.0 yayımlandı (25 Aralık 2026). Kurulu 0.3.0'ın program içinden 0.4.0'a güncellenmesi ilk gerçek deneme olacak. Eski adresi arayan 0.1.0 ve 0.2.0 kendiliğinden güncellenemez, yeni sürüm bir kez elle kurulur.
-2. 0.4.0'ın oyunda denenmesi (proje sahibi): önerileri birlikte uygulama, "Pazarda ara", maliyet hesabı (sürerken Ctrl+D beklemeden çalışıyor mu, Lineage support fiyatı geliyor mu), Türkçe patch notları, üst çubuktaki tuş atama, "Karakterimi güncelle" (PoB2 açılıyor mu, kayıttan sonra karakter yenileniyor mu), pasif ağacından seçim, omen, waystone, tablet ve Atlas simgelerinde Ctrl+T. Kurulu program açıkken deneme sürümü açılmaz; önce o kapatılır
+1. 0.4.1 yayımlandı (25 Aralık 2026). Program içinden güncelleme 0.3.0'dan 0.4.0'a geçişte çalıştı; pencerenin güncellemeden sonra kendiliğinden açılması 0.4.1'e geçişte görülecek. Eski adresi arayan 0.1.0 ve 0.2.0 kendiliğinden güncellenemez, yeni sürüm bir kez elle kurulur.
+2. 0.4.1'in oyunda denenmesi (proje sahibi): önerileri birlikte uygulama, "Pazarda ara", maliyet hesabı (sürerken Ctrl+D beklemeden çalışıyor mu, Lineage support fiyatı geliyor mu), Türkçe patch notları, üst çubuktaki tuş atama, "Karakterimi güncelle" (PoB2 açılıyor mu, kayıttan sonra karakter yenileniyor mu), pasif ağacından seçim, omen, waystone, tablet ve Atlas simgelerinde Ctrl+T. Kurulu program açıkken deneme sürümü açılmaz; önce o kapatılır
 3. 3. aşamanın kalanı: internetteki güncel build'leri toplayıp geliştirme (önce otomatik okumaya izin veren kaynaklar belirlenecek), en iyi 3 build'in karşılaştırılması, item'larda "şart / iyi olur / fark etmez" tablosu
 
 **3. aşama** (sürüyor)
@@ -18,6 +18,8 @@
 - [x] Maliyet hesabı (25 Aralık 2026, 0.4.0): birlikte hesaplanan item'ların ve Lineage support'ların yaklaşık fiyatı ve toplamı. Yeni özelliği taşıyıp takılı item'ın olabildiğince çok özelliğini koruyan ilanlar aranır (en az 3 ilan çıkan en sıkı arama), fiyat en ucuz 10 ilanın ortancasıdır. Kur poe.ninja'dan gelir. Bütçe yazılırsa en az kayıpla neyin bırakılacağı motorda hesaplanır. İstek hakkının yarısı Ctrl+D'ye kalır.
 - [x] PoB2 kaydını izleme (25 Aralık 2026, 0.4.0): PoB2'de kayıtlı build bir kez seçilir; dosya değişince karakter birkaç saniyede kendiliğinden güncellenir, seçili yetenek adıyla korunur, önerilerle kurulan build kapanır. Dosya yalnızca okunur. PoB2'deki gibi hesap izniyle doğrudan bağlanmak için GGG'den uygulama kimliği gerekir; GGG 25 Aralık 2026'da yeni başvuru almıyordu. PoB2'nin kimliği veya girişi kullanılmaz.
 - [x] "Karakterimi güncelle" düğmesi (25 Aralık 2026, 0.4.0): PoB2'yi açar veya açıksa öne getirir, adımları yazar, yeni kaydı görünce "Karakterin güncellendi" der. İzlenen kayıt yoksa düğmeden sonra PoB2'ye kaydedilen ilk build izlenmeye başlar. PoB2'nin içindeki düğmelere program basmaz. PoB2'nin gerçekten açılması henüz denenmedi.
+- [x] Birkaç yeteneği birlikte hesaplama (25 Aralık 2026, 0.4.1): seçilenler PoB2'nin Full DPS hesabına girer. Sıralamanın yarısı toplam DPS'e, yarısı her yeteneğin kendi artışının ortalamasına bakar. Support'ların tetiklediği ek yetenekler toplama katılmaz. Support önerisi her seçili yetenek için ayrı aranır.
+- [x] Ödül panelinde "Skill: …" ve "Support: …" satırları da fiyatlanır (25 Aralık 2026, 0.4.1); seviyesi yazmayan skill'in fiyatı yaklaşıktır.
 - [x] Pasif ağacı (25 Aralık 2026, 0.4.0): öneriler ağacın üstünde numarayla görünür, tıklayınca seçilir. Öneri olmayan bir pasife tıklanınca yolu ve kazancı motorda hesaplanır. Ascendancy pasifleri çizilmez; yalnızca silah seti puanıyla alınanların üzerinden gidilen pasifler seçilemez.
 - Birlikte uygulamada yoldaki nitelik düğümlerine en iyi sonucu veren nitelik seçilir. Aynı yuvayı isteyen support'lardan ilki uygulanır, kalanlar "hesaba katılmadı" diye yazılır. Birkaç yuvaya uyan item özelliği listedeki ilk uygun yuvaya eklenir.
 - Düzeltildi: pasif değiştirme önerileri, iki dal birlikte sökülünce kopan başka pasifleri görmüyor ve kazancı fazla gösterebiliyordu (0.3.0'da var).
@@ -69,7 +71,7 @@
 - [x] Ctrl+D penceresinde dil değiştirme (TR, EN, TR+EN düğmesi)
 - [x] Oyundaki pencere %80 boyutta; Ayarlar'dan değişir
 - [x] Ctrl+D penceresinde yalnızca item'ın özellikleri: "Eşleşmedi" kutusu kaldırıldı, aranamayan özellik düz satır olarak durur
-- [x] Ana pencerenin çarpısı programı tamamen kapatır; pencere F11 veya simge durumuna küçültmeyle gizlenir
+- [x] Ana pencerenin çarpısı pencereyi saatin yanındaki simgeye küçültür; program oradaki Çıkış ile kapanır (25 Aralık 2026'da proje sahibinin isteğiyle değişti)
 - [x] Program açılınca yeni sürüm varsa "Şimdi güncelle" düğmesi çıkar; indirip kurar ve yeniden başlatır. Oyun öndeyse pencere kendiliğinden açılmaz.
 - [x] Patch notlarının tam Türkçesi: 0.5.5 – 1.0.1 arası elle çevrildi (`public/data/patch-tr.json`). Yeni yamalarda yalnızca kalıba uyan satırlar kendiliğinden çevrilir (`src/core/patch-tr.ts`); kalanlar sözlüğe eklenene kadar İngilizce görünür.
 - [x] Üst çubukta "Aç / Gizle" tuşu (F11); tıklanıp başka tuş atanabilir
@@ -109,7 +111,7 @@ Kullanıcılar: proje sahibi ve yakın arkadaşları. Diller: Türkçe ve İngil
 | Unique araması | Kopyadan kopyaya değişen değerler baştan işaretli gelir |
 | Corrupted | Her item'da "Fark etmez" ile açılır |
 | Odak | Pencere açılınca oyun önde kalır; başka item'a geçip kısayola tekrar basmak yeter |
-| Kapatma | Oyundaki pencere: Esc, çarpı veya oyuna tıklamak. Ana pencerenin çarpısı programı tamamen kapatır |
+| Kapatma | Oyundaki pencere: Esc, çarpı veya oyuna tıklamak. Ana pencerenin çarpısı saatin yanına küçültür; simgeye sağ tık, Çıkış tamamen kapatır |
 | Çalışma | Açıkken arka planda; arayüz F11 ile açılıp kapanır, kısayol değiştirilebilir |
 | Lig | Ayarlardan seçilmez, Ctrl+D'ye basınca ekrandan okunur; okunamazsa son okunan lig, hiç okunmadıysa Conquerors of Wraeclast |
 | Pencere yeri | Oyunun açtığı kartın hemen bitişiğinde, kartı kapatmayacak (kartın yeri ekrandan bulunur); içeriği kadar uzayacak, en fazla oyun yüksekliğinin %92'si. Yazılar ve pencere %80 boyutta, Ayarlar'dan değişir |
