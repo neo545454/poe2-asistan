@@ -14,6 +14,10 @@ Bu program Grinding Gear Games ile bağlantılı değildir.
 4. Oyunda **F11**: programın arayüzünü açar, tekrar basınca kapatır. Tuşu değiştirmek için üst çubuktaki **Aç / Gizle** düğmesine tıklayıp yeni tuşa bas. Oyun dışındayken masaüstü kısayoluna veya saatin yanındaki simgeye tıkla.
 5. Unique'lerde kopyadan kopyaya değişen değerler baştan işaretli gelir. İlan çıkmazsa birinin işaretini kaldır veya min değerini düşür.
 6. **Build** sekmesine PoB2 kodunu (veya pobb.in, poe.ninja, maxroll.gg, poe2db.tw, pob.codes bağlantısını) yapıştırınca Ctrl+D penceresi item'ın karakterinin DPS'ine, dayanıklılığına ve dirençlerine etkisini de gösterir. Oyunda item değiştirince kodu yenile. Aynı sekmedeki **En çok ne kazandırır?** hangi pasifin, support'un ve item özelliğinin karakterini en çok güçlendireceğini sıralar.
+   0.3.0'dan sonra eklenenler (henüz yayımlanmadı, bir sonraki sürümde gelecek):
+   - **Birlikte hesapla:** Önerilerin solundaki kutucukları işaretleyince hepsinin birlikte ne kazandıracağını gösterir. **Bu build'le devam et** sonraki önerileri ve Ctrl+D karşılaştırmasını o build'e göre yapar, **Kendi build'ime dön** geri alır. Hepsi programın içinde olur; PoB2 kodunu kopyalamak isteğe bağlıdır.
+   - **Pazarda ara →:** Önerilen item özelliğini o yuvanın item türünde ve senin seviyende hemen arar. Takılı item'ının özellikleri işaretsiz listelenir; kaybetmek istemediklerini işaretleyip yeniden ara.
+   - **Maliyeti hesapla:** Birlikte hesaplanan item'ların yaklaşık fiyatını ve toplamını gösterir. Bütçe yazarsan, aşınca en az kayıpla neyi sonraya bırakacağını söyler. İstek sınırı yüzünden birkaç dakika sürebilir.
 7. Ctrl+D penceresinde satırın sonundaki **×** özelliği aramadan çıkarır. **+ Özellik ekle** kutusuna yazarak (Türkçe veya İngilizce) istediğin özelliği ekleyebilirsin. "İşaretliler: en az N tanesi olsun" benzer item'ları da bulur.
 8. **Patch Notları** sekmesi son sürümlerde güçlendirilen ve zayıflatılanları tarihiyle ve Türkçe gösterir. Yeni bir yamanın bazı satırları, program güncellenene kadar İngilizce görünebilir. Yeni sürüm gelince sekmede sarı nokta çıkar.
 9. Yeni sürüm çıkınca program açılışta haber verir; **Şimdi güncelle** düğmesi indirip kurar ve programı yeniden başlatır.
@@ -35,6 +39,7 @@ Gerekenler: Node 24, Rust (stable, MSVC), Visual Studio C++ araçları.
 | `npm test` | Ayrıştırma, sorgu ve çeviri testleri |
 | `cargo test --lib` (`src-tauri` içinde) | İstek limiti, yerleşim, ayar, ekran okuma ve hesap motoru testleri |
 | `cargo test --release pob2_results -- --ignored --nocapture` | `POB_CODES` klasöründeki PoB2 XML'lerinde kayıtlı değerleri motorun sonuçlarıyla karşılaştırır (kodlar paketteki PoB2 sürümüyle kaydedilmiş olmalı) |
+| `cargo test --release real_character -- --ignored --nocapture` | `POB_CHARACTER` ile verilen kayıtlı karakterde (`character.json`) önerileri tek tek ve birlikte uygular, sonuçları karşılaştırır |
 | `npx tauri build` | Kurulum dosyası: `src-tauri/target/release/bundle/nsis/` |
 
 **Yeni sürüm:** `package.json` içindeki sürümü artır, commit'le, `node tools/release.mjs` çalıştır (`gh` ile neo545454 hesabına giriş gerekir; `DRY_RUN=1` yüklemeden derler). İmza anahtarı `~/.tauri/poe2-asistan.key` dosyasıdır ve repoya konmaz.
@@ -48,8 +53,8 @@ Gerekenler: Node 24, Rust (stable, MSVC), Visual Studio C++ araçları.
 
 ## Yapı
 
-- `src/core/`: item ayrıştırma (`parser.ts`), arama sorgusu (`query.ts`), Türkçe (`turkish.ts` kurallar, `terms.ts` sözlük), açıklama kartı (`card.ts`; ekrandan okunan gem `screen.ts`, pasif `passive.ts`), aramaya özellik ekleme (`stat-search.ts`), patch notları (`patch.ts`; Türkçesi `patch-tr.ts` ve `public/data/patch-tr.json`), vurgulama (`highlight.ts`)
+- `src/core/`: item ayrıştırma (`parser.ts`), arama sorgusu (`query.ts`), Türkçe (`turkish.ts` kurallar, `terms.ts` sözlük), açıklama kartı (`card.ts`; ekrandan okunan gem `screen.ts`, pasif `passive.ts`), aramaya özellik ekleme (`stat-search.ts`), patch notları (`patch.ts`; Türkçesi `patch-tr.ts` ve `public/data/patch-tr.json`), vurgulama (`highlight.ts`), önerilen özelliğin araması (`wanted.ts`), maliyet ve bütçe hesabı (`cost.ts`)
 - `public/data/`: item ve istatistik verisi (`items.json`, `stats.json`), gem açıklamaları (`gems-tr.json`), gem istatistik satırları (`gem-lines-tr.json`), unique özellikleri (`unique-lines-tr.json`), gem adları ve kademeleri (`gem-names.json`), pasifler (`passives.json`) ve Türkçeleri (`passive-lines-tr.json`)
-- `src/ui/`: pazar, Türkçe, build, patch notları ve ayar ekranları; item karşılaştırma (`compare.ts`), güçlendirme önerileri (`improve.ts`). PoB2 değerlerinin adları ve biçimi: `src/core/stats.ts`
+- `src/ui/`: pazar, Türkçe, build, patch notları ve ayar ekranları; item karşılaştırma (`compare.ts`), güçlendirme önerileri ve birlikte uygulama (`improve.ts`), maliyet (`cost.ts`). PoB2 değerlerinin adları ve biçimi: `src/core/stats.ts`
 - `src-tauri/engine/`: PoB2'nin hesap dosyaları (`pob.zip`) ve köprü (`engine.lua`)
-- `src-tauri/src/`: kısayollar ve pencere (`lib.rs`), oyundan kopyalama ve yerleşim (`game.rs`), ekrandan lig, kart ve kart yeri okuma (`league.rs`), ödül panelini bulma ve fiyatlama (`rewards.rs`), trade istemcisi (`trade.rs`), istek limiti (`limiter.rs`), PoB2 motor süreci (`engine.rs`), kayıtlı karakter (`build.rs`), patch notlarını indirme (`patches.rs`)
+- `src-tauri/src/`: kısayollar ve pencere (`lib.rs`), oyundan kopyalama ve yerleşim (`game.rs`), ekrandan lig, kart ve kart yeri okuma (`league.rs`), ödül panelini bulma ve fiyatlama, para birimi kurları (`rewards.rs`), trade istemcisi (`trade.rs`), istek limiti (`limiter.rs`), PoB2 motor süreci (`engine.rs`), kayıtlı karakter (`build.rs`), patch notlarını indirme (`patches.rs`)

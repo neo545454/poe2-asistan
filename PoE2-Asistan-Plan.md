@@ -8,8 +8,9 @@
 
 **Sırada**
 1. 0.3.0 yayımlandı (24 Aralık 2026). Eski adresi arayan 0.1.0 ve 0.2.0 kendiliğinden güncellenemez, 0.3.0 bir kez elle kurulur. Program içinden güncelleme bir sonraki sürümde ilk kez gerçekten denenecek.
-2. Build sekmesindeki "En çok ne kazandırır?" listesinin ve önerileri birlikte uygulamanın, Türkçe patch notlarının ve üst çubuktaki tuş atamanın denenmesi (proje sahibi)
-3. 3. aşamada yazılanların tamamının oyunda denenmesi; ardından yeni sürüm ve 4. aşama kararı (proje sahibi)
+2. Deneme sürümünün oyunda denenmesi (proje sahibi): önerileri birlikte uygulama, "Pazarda ara", maliyet hesabı (sürerken Ctrl+D beklemeden çalışıyor mu, Lineage support fiyatı geliyor mu), Türkçe patch notları ve üst çubuktaki tuş atama
+3. Sorun çıkmazsa 0.4.0'ın yayımlanması (proje sahibinin onayıyla)
+4. 3. aşamanın kalanı: internetteki güncel build'leri toplayıp geliştirme (önce otomatik okumaya izin veren kaynaklar belirlenecek), en iyi 3 build'in karşılaştırılması, item'larda "şart / iyi olur / fark etmez" tablosu
 
 **3. aşama** (sürüyor)
 - [x] "En çok ne kazandırır?": yeni puanın yeri, pasif değişimi, support değişimi ve item özellikleri. Hedef: dengeli, hasar, dayanıklılık. Her öneri motorda baştan hesaplanır; direnci, niteliği, ruhu veya manası yetmeyen pasif ve support değişiklikleri elenir.
@@ -34,6 +35,7 @@
 - Unique'lerde değişken değerlerin baştan işaretli gelmesi
 
 **Yazıldı, oyunda henüz doğrulanmadı**
+- Önerileri birlikte uygulama, "Pazarda ara" ve maliyet hesabı. Geliştirme sırasında gerçek motor ve gerçek trade sitesiyle denendi: 5 yuvanın fiyatı bulundu. Bütçe önerisi yalnızca sahte ilanlarla denendi.
 - Pencerenin oyunun kartına bitişik açılması
 - Verilen yeteneğin (Grants Skill) aramaya katılması
 - Patch Notları sekmesi
@@ -215,7 +217,8 @@ Programdaki PoB2 sürümü 0.28.0, pasif ağacı 1.0. Yaklaşık 590 aktif skill
 - "Maliyeti hesapla"ya basınca başlar, item'ları önem sırasıyla arar.
 - Sahte ucuz ilanlar yüzünden en ucuz ilan değil, ilk ilanların ortancası alınır.
 - Item başına fiyat ve toplam gösterilir.
-- Bütçe aşılırsa en az kayıpla neyin ucuzlatılacağı önerilir.
+- Fiyat, yeni özelliği taşıyıp takılı item'ın olabildiğince çok özelliğini koruyan ilanlardan alınır; kaç özelliğin korunduğu yazılır.
+- Bütçe aşılırsa en az kayıpla neyin sonraya bırakılacağı önerilir.
 - İlanı olmayan item için fiyat uydurulmaz, "bulunamadı" yazılır.
 - İstek limiti yüzünden birkaç dakika sürebilir.
 
@@ -233,7 +236,7 @@ Programdaki PoB2 sürümü 0.28.0, pasif ağacı 1.0. Yaklaşık 590 aktif skill
 - Ctrl+D ve Ctrl+T'de ekran basış başına en fazla bir kez okunur: Ctrl+D'de lig ve kartın yeri için, Ctrl+T'de kartı tanımak ve yerini bulmak için.
 - Ödül fiyatları açıkken (varsayılan) ekran, yalnızca oyun öndeyken, saniyede bir iki kez alınır ve Kalguuran Expedition ödül paneli aranır. Yazı okuma yalnızca panele benzeyen alan bulununca çalışır. Ayarlar'dan kapatılır.
 - Görüntü hiçbir durumda kaydedilmez ve gönderilmez.
-- Trade sitesine arama isteği kullanıcı "Ara", "10 ilan daha" veya "Maliyeti hesapla"ya basınca gider. Tek istisna (proje sahibinin kararı, 24 Aralık 2026): ödül panelinde görünen skill'ler birer birer kendiliğinden aranır; istek hakkının en çok yarısı kullanılır ve sonuç 3 saat saklanır. Program açılırken yalnızca lig listesi ve patch notları (PoE2 Wiki) istenir. Ödül paneli görününce poe.ninja fiyatları indirilir, en çok yarım saatte bir yenilenir; istekte yalnızca lig ve item türü bulunur. PoB2 bağlantısı yapıştırılırsa kod o siteden indirilir.
+- Trade sitesine arama isteği kullanıcı "Ara", "10 ilan daha", "Pazarda ara" veya "Maliyeti hesapla"ya basınca gider. Maliyet hesabı tek basışla birden çok arama yapar (yuva başına birkaç istek), istek hakkı dolunca bekler ve durdurulabilir; para birimi kurlarını poe.ninja'dan ister, istekte yalnızca lig bulunur. Tek istisna (proje sahibinin kararı, 24 Aralık 2026): ödül panelinde görünen skill'ler birer birer kendiliğinden aranır; istek hakkının en çok yarısı kullanılır ve sonuç 3 saat saklanır. Program açılırken yalnızca lig listesi ve patch notları (PoE2 Wiki) istenir. Ödül paneli görününce poe.ninja fiyatları indirilir, en çok yarım saatte bir yenilenir; istekte yalnızca lig ve item türü bulunur. PoB2 bağlantısı yapıştırılırsa kod o siteden indirilir.
 - `POESESSID` istenmez.
 
 **Kalan risk:** Trade sitesinin arama API'si GGG'nin resmi dokümanında yok ve GGG dokümanda olmayan adreslerin kullanımını yasaklıyor. Birçok yaygın araç yine de kullanıyor. Risk düşük tutulur ama sıfır değildir. Programı kullanacak arkadaşların da bunu bilmesi gerekir.
@@ -244,7 +247,7 @@ Programdaki PoB2 sürümü 0.28.0, pasif ağacı 1.0. Yaklaşık 590 aktif skill
 - Push hızı tam hesaplanamaz; hareket hızı, alan ve saldırı süresinden puanlanır.
 - PoB2'nin yanlış hesapladığı skill bizde de yanlış çıkar, düzeltmemiz gerekir.
 - Özgün build'ler oyunda denenmeden güvenilir sayılmaz.
-- Her site otomatik okumaya izin vermez. İzin vermeyenlerde link veya PoB kodu elle yapıştırılır. Uygun kaynaklar 3. aşamada belirlenecek.
+- Her site otomatik okumaya izin vermez. İzin vermeyenlerde link veya PoB kodu elle yapıştırılır. Uygun kaynaklar 3. aşamanın kalanında belirlenecek.
 
 ## 12. Yapım aşamaları
 
