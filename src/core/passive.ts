@@ -4,8 +4,8 @@ import { distance, shape, translateLine } from "./turkish";
 
 type Read = ScreenLine & { shape: string; right: number };
 
-/** Pasif ağacındaki düğüm. Tür: "k" keystone, "n" notable, yoksa küçük pasif. */
-export type Passive = [name: string, stats: string[], kind?: "k" | "n"];
+/** Pasif ağacındaki düğüm. Tür: "k" keystone, "n" notable, yoksa küçük pasif. Atlas'taki harita içerikleri de aynı biçimdedir ("m"). */
+export type Passive = [name: string, stats: string[], kind?: "k" | "n" | "m"];
 
 /** `key`in `text` içindeki en yakın parçasına uzaklığı (harf hatası sayısı) */
 function within(key: string, text: string): number {
@@ -66,9 +66,34 @@ export function passiveFromScreen(lines: ScreenLine[], passives: Passive[]): Car
   const own = [title, ...body.filter((l) => l.shape.length > 3 && within(l.shape, all) <= l.shape.length * 0.25)];
   return {
     name, rarity: "passive", tier: undefined,
-    chips: [kind === "k" ? { source: "Keystone Passive", text: "Keystone Pasif" }
+    chips: [kind === "m" ? { source: "Map Content", text: "Harita İçeriği" } : kind === "k" ? { source: "Keystone Passive", text: "Keystone Pasif" }
       : kind === "n" ? { source: "Notable Passive", text: "Önemli Pasif" } : { source: "Passive", text: "Pasif" }],
     area: [Math.min(...own.map((l) => l.left)), Math.min(...own.map((l) => l.y)), Math.max(...own.map((l) => l.right)), Math.max(...own.map((l) => l.y))],
     sections: [stats.map(translateLine)],
+  };
+}
+
+/**
+ * Atlas'ta üstüne gelinen harita simgesinin kartı. Kartta birkaç içerik alt alta yazıyorsa hepsi gösterilir.
+ */
+export function mapFromScreen(lines: ScreenLine[], contents: Array<[name: string, stats: string[]]>): Card | undefined {
+  const known = contents.map(([name, stats]): Passive => [name, stats, "m"]);
+  const found: Card[] = [];
+  let rest = lines;
+  while (found.length < 6) {
+    const card = passiveFromScreen(rest, known);
+    if (!card?.area) break;
+    const [left, top, right, bottom] = card.area;
+    if (found.some((f) => f.area![2] < left || f.area![0] > right)) break;
+    found.push(card);
+    rest = rest.filter((l) => l.y < top || l.y > bottom || 2 * l.x - l.left < left || l.left > right);
+  }
+  if (found.length < 2) return found[0];
+  found.sort((a, b) => a.area![1] - b.area![1]);
+  const edge = (at: 0 | 1 | 2 | 3) => (at < 2 ? Math.min : Math.max)(...found.map((f) => f.area![at]));
+  return {
+    ...found[0],
+    area: [edge(0), edge(1), edge(2), edge(3)],
+    sections: found.map((f, i) => (i ? [{ source: f.name!, text: f.name!, translated: true, kind: "name" as const }, ...f.sections[0]] : f.sections[0])),
   };
 }

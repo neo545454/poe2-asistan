@@ -59,7 +59,8 @@ async function startPopup() {
   let fitted = 0;
   let area: Area | undefined;
   const fit = () => {
-    const end = content.lastElementChild?.getBoundingClientRect().bottom ?? 0;
+    const last = content.lastElementChild;
+    const end = last ? last.getBoundingClientRect().bottom + parseFloat(getComputedStyle(last).marginBottom) : 0;
     const height = Math.ceil(end + content.scrollTop - content.getBoundingClientRect().top + bar.offsetHeight + 14);
     if (height > fitted) void api.fitPopup((fitted = height), area);
   };

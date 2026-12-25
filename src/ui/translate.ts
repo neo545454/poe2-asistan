@@ -1,6 +1,6 @@
 import { type Card, type Row, cardFromText } from "../core/card";
-import { gemNames, gemTexts, passives } from "../core/data";
-import { passiveFromScreen } from "../core/passive";
+import { gemNames, gemTexts, mapContents, passives } from "../core/data";
+import { mapFromScreen, passiveFromScreen } from "../core/passive";
 import { type ScreenLine, cardFromScreen } from "../core/screen";
 import { language, t } from "../i18n";
 import { h } from "./dom";
@@ -9,7 +9,7 @@ import { inLanguage } from "./language";
 /** Metin oyundan alınamadıysa ekrandan okunan satırlar kullanılır. Tanınan bir şey yoksa undefined döner. */
 export function readCard(text: string | null, screen: ScreenLine[] | null): Card | undefined {
   if (text) return cardFromText(text, gemNames);
-  return screen ? passiveFromScreen(screen, passives) ?? cardFromScreen(screen, gemNames, gemTexts) : undefined;
+  return screen ? passiveFromScreen(screen, passives) ?? mapFromScreen(screen, mapContents) ?? cardFromScreen(screen, gemNames, gemTexts) : undefined;
 }
 
 export function showCard(root: HTMLElement, card: Card) {

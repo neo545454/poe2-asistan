@@ -1,3 +1,4 @@
+import { itemText, joinedText } from "./item-text";
 import { AREAS, CONDITIONS, COUNTS, HEADINGS, LEVEL_SOURCES, LABELS, NOUNS, SENTENCES, SKILLS, SUBJECTS, TAGS, WORDS } from "./terms";
 
 /** Satırın pencerede nasıl gösterileceği */
@@ -32,12 +33,37 @@ export function addGemLines(list: Record<string, GemLine>) {
   for (const [key, line] of Object.entries(list)) gemLines.set(key, line);
 }
 
+const singular = (key: string) => key.replace(/\b([a-z]{3,}?)s+\b/g, "$1");
+const PLACES = ["in map", "in your maps", "in area", "in this area"];
+const SUBJECTS_OF: Array<[RegExp, string[]]> = [
+  [/^(?:map|area) contains /, ["map contains ", "area contains ", "your maps contain "]],
+  [/^(?:map|area) has /, ["map has ", "area has ", "your maps have "]],
+  [/^(?:map|area) is /, ["map is ", "area is ", "your maps are "]],
+];
+
+/**
+ * Harita, waystone ve tablet cümleleri: İngilizcesinde ve Türkçesinde sayılar # ile yazılır.
+ * Oyun aynı cümleyi yerine göre "in Map", "in your Maps" veya "in Area" diye yazar; hepsi tanınır.
+ */
+export function addTemplates(list: Record<string, string>) {
+  for (const [en, tr] of Object.entries(list)) {
+    let at = 0;
+    const line = /#\d+;/.test(tr) ? tr : tr.replace(/#/g, () => `#${++at};`);
+    const key = flat(en.replace(/\+#/g, "#"));
+    const place = PLACES.find((p) => new RegExp(`\\b${p}\\b`).test(key));
+    const inPlaces = place ? PLACES.map((p) => key.replace(place, p)) : [key];
+    const starts = SUBJECTS_OF.find(([pattern]) => pattern.test(key));
+    const all = starts ? inPlaces.flatMap((k) => starts[1].map((s) => k.replace(starts[0], s))) : inPlaces;
+    for (const k of [key, ...all]) if (k === key || !gemLines.has(singular(k))) gemLines.set(singular(k), line);
+  }
+}
+
 const NUMBER = /[+-]?\d(?:[\d.,]*\d)?(?:\([^)]*\))?/g;
 
 /** Gem ve unique satırları sayıları ve çoğul ekleri atılmış anahtarla aranır; #2; satırdaki ikinci sayıdır. */
 function gemLine(text: string): string | undefined {
   const numbers: string[] = [];
-  const key = flat(text.replace(NUMBER, (n) => (numbers.push(n), "#"))).replace(/\b([a-z]{3,}?)s+\b/g, "$1");
+  const key = singular(flat(text.replace(NUMBER, (n) => (numbers.push(n), "#"))));
   const found = gemLines.get(key);
   return found && fill(found, numbers);
 }
@@ -298,6 +324,9 @@ export function translateLine(input: string): TranslatedLine {
   if (level) return done(`${LEVEL_SOURCES[level[2]] ?? `Kaynak ${level[2]}:`} ${level[1]} Seviye${level[3] ? " (güçlendirilmiş)" : ""}`, "sub");
 
   const [, label, value] = /^([A-Z][A-Za-z ]+): (.*)$/.exec(line) ?? [];
+  // "Armour: (27-42)% increased …" zırh değeri değil, essence'in zırha vereceği özelliktir.
+  const forSlot = label && / /.test(value) ? itemText(line, translateStat) : undefined;
+  if (forSlot) return done(forSlot, "stat");
   if (label && LABELS[label]) return done(`${LABELS[label]}: ${/^(Grants Skill|Note)$/.test(label) ? value.replace(/^Level /, "Seviye ").replace("(Max Level ", "(Maks. Seviye ") : value.split(", ").map((v) => WORDS[v] ?? words(v)).join(", ")}`, "prop");
 
   const tags = line.split(", ");
@@ -305,19 +334,22 @@ export function translateLine(input: string): TranslatedLine {
     return done(tags.map((t) => TAGS[lower(t)] ?? SKILLS[lower(t)] ?? NOUNS[lower(t)]).join(", "), "tags");
   }
   // Yetenek adı başlıkları bilerek İngilizce kalır; rehberler ve trade sitesi İngilizce.
-  const stat = translateStat(line);
+  const stat = translateStat(line) ?? itemText(line, translateStat);
   return stat === undefined && NAME.test(line) ? done(line, "name") : done(stat, HINT.test(line) ? "hint" : "stat");
 }
 const HINT = /^(Place |Right click|Skills can be managed|Socket )/i;
 const NAME = /^[A-Z][\w'-]*(?: (?:of|the|on|and|to|from|over|for|[A-Z][\w'-]*))*(?: \([A-Z][\w' ]*\))?$/;
 
-/** Oyun bazı gem cümlelerini birkaç satıra böler; önce en uzun birleşim aranır. */
+/** Oyun bazı gem ve item cümlelerini birkaç satıra böler; önce en uzun birleşim aranır. */
 export function translateLines(input: string[]): TranslatedLine[] {
   const lines = input.map(plain);
   const out: TranslatedLine[] = [];
   for (let at = 0; at < lines.length;) {
     let size = Math.min(6, lines.length - at), text: string | undefined;
-    for (; size > 1 && !text; size--) text = gemLine(lines.slice(at, at + size).join(" "));
+    for (; size > 1 && !text; size--) {
+      const joined = lines.slice(at, at + size).join(" ");
+      text = gemLine(joined) ?? joinedText(joined);
+    }
     if (text) out.push({ source: lines.slice(at, at + ++size).join(" "), text, translated: true, kind: "stat" });
     else out.push(translateLine(lines[at]));
     at += size;

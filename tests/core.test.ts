@@ -8,7 +8,7 @@ import { buildExchange, buildQuery, createSearch, limits, siteUrl } from "../src
 import { change, dps, formatStat, statName } from "../src/core/stats";
 import { uncalculated } from "../src/ui/compare";
 import { rewardText } from "../src/ui/rewards";
-import { type Passive, passiveFromScreen } from "../src/core/passive";
+import { type Passive, mapFromScreen, passiveFromScreen } from "../src/core/passive";
 import { parsePatch } from "../src/core/patch";
 import { addPatchLines, patchTurkish } from "../src/core/patch-tr";
 import patchLines from "../public/data/patch-tr.json";
@@ -16,7 +16,7 @@ import { findStats, statChoices, toFilter } from "../src/core/stat-search";
 import { cheapestCut, keepingSearch, medianPrice, mostKept } from "../src/core/cost";
 import { wantedSearch } from "../src/core/wanted";
 import { type GemName, type ScreenLine, cardFromScreen } from "../src/core/screen";
-import { addDescriptions, addGemLines, toTurkish, translateLine, translateLines, translateStat } from "../src/core/turkish";
+import { addDescriptions, addGemLines, addTemplates, toTurkish, translateLine, translateLines, translateStat } from "../src/core/turkish";
 
 const read = (path: string) => JSON.parse(readFileSync(path, "utf8"));
 const data = new GameData(read("public/data/stats.json"), read("public/data/items.json"));
@@ -576,5 +576,83 @@ describe("önerilen özelliği pazarda arama", () => {
 
   test("sitede olmayan özellik bildirilir", () => {
     expect(query(["Turns into a frog"]).missing).toEqual(["Turns into a frog"]);
+  });
+});
+
+describe("omen ve para birimi açıklamaları", () => {
+  const omen = `Item Class: Omen
+Rarity: Currency
+Uhtred's Saga
+--------
+Stack Size: 1/10
+--------
+While this item is active in your inventory your next Logbook
+guarantees an Uhtred encounter in the revealed Biome
+--------
+Right click this item in your inventory to set it to be active. This item is consumed when triggered.`;
+
+  test("Uhtred's Saga'nın bütün satırları Türkçe", () => {
+    const rows = cardFromText(omen, []).sections.flat();
+    expect(rows.every((r) => r.translated)).toBe(true);
+    expect(rows.map((r) => r.text)).toContain("Bu item envanterinde etkinken bir sonraki Logbook'un, açılan Biome'da Uhtred karşılaşmasını garanti eder");
+    expect(rows.at(-1)).toMatchObject({ text: "Etkinleştirmek için envanterindeyken bu item'a sağ tıkla. Etkisi gerçekleşince bu item tükenir.", kind: "hint" });
+  });
+
+  test("satır sonunun yeri fark etmez, ayrı özellikler birleşmez", () => {
+    const text = "Bu item envanterinde etkinken bir sonraki Chaos Orb yalnızca Ön Ek özelliklerini kaldırır";
+    expect(translateLines(["While this item is active in your inventory your next", "Chaos Orb will remove only prefix modifiers"]).map((l) => l.text)).toEqual([text]);
+    expect(translateLines(["While this item is active in your inventory", "your next Chaos Orb will", "remove only prefix modifiers"]).map((l) => l.text)).toEqual([text]);
+    expect(translateLines(["Armour: (27-42)% increased Armour, Evasion and Energy Shield", "Belt: +(254-304) to Stun Threshold"]).map((l) => l.text))
+      .toEqual(["Zırh: Zırh, Kaçınma ve Enerji Kalkanı %(27-42) artar", "Kemer: Sersemleme Eşiği +(254-304)"]);
+  });
+
+  test("tanınmayan cümle yarım çevrilmez, zırh değeri değer olarak kalır", () => {
+    expect(translateLines(["Right click this item in your inventory to set it to be active. Then dance."])[0].translated).toBe(false);
+    expect(translateLines(["Armour: 245 (augmented)"])[0].kind).toBe("prop");
+  });
+});
+
+describe("atlas, waystone ve tablet yazıları", () => {
+  const { contents, lines }: { contents: Array<[string, string[]]>; lines: Record<string, string> } = read("public/data/map-tr.json");
+  addTemplates(lines);
+  const line = (text: string, y: number, left = 0.4): ScreenLine => ({ text, y, left, x: left + text.length * 0.003, height: 0.02 });
+  /** Kart gibi: başlık, uzun cümle iki satıra bölünmüş, çevrede başka harita adları */
+  const card = ([name, stats]: [string, string[]], top = 0.3) => {
+    const out = [line("Bastille", 0.9, 0.1), line("Sinkhole", 0.28, 0.85), line(name, top)];
+    let y = top + 0.03;
+    for (const stat of stats) {
+      const words = stat.split(" "), half = words.length > 9 ? Math.ceil(words.length / 2) : words.length;
+      for (const part of [words.slice(0, half), words.slice(half)]) if (part.length) out.push(line(part.join(" "), (y += 0.025)));
+    }
+    return out;
+  };
+
+  test("bütün harita simgeleri tanınır ve Türkçesi vardır", () => {
+    for (const content of contents) {
+      const found = mapFromScreen(card(content), contents);
+      expect([found?.name, found?.sections.flat().map((r) => r.source)]).toEqual([content[0], content[1]]);
+      expect(found!.sections.flat().filter((r) => !r.translated)).toEqual([]);
+    }
+  });
+
+  test("Mirage of Riches, gerçek ekran görüntüsünden okunduğu gibi", () => {
+    // Başlığın ve açıklamanın baş harfleri açık pencerenin altında kalmış
+    const screen = [line("rage of Riches", 0.29), line("i ment dropped by monsters is replaced with other items", 0.39), line("Port", 0.9, 0.65)];
+    expect(mapFromScreen(screen, contents)).toMatchObject({ name: "Mirage of Riches", sections: [[{ text: "Canavarların düşürdüğü ekipmanlar başka item'larla değişir" }]] });
+    expect(mapFromScreen([line("Port", 0.3), line("Bastille", 0.5)], contents)).toBeUndefined();
+  });
+
+  test("aynı kartta iki içerik varsa ikisi de gösterilir", () => {
+    const [a, b] = ["Mirage of Riches", "Power of Faith"].map((n) => contents.find((c) => c[0] === n)!);
+    const found = mapFromScreen([...card(a, 0.3), ...card(b, 0.45)], contents)!;
+    expect(found.sections.map((s) => s.at(-1)!.text)).toEqual(["Canavarların düşürdüğü ekipmanlar başka item'larla değişir", "Fazladan 3 Shrine var"]);
+  });
+
+  test("aynı cümle haritada, bölgede ve haritalarında diye yazılsa da tanınır", () => {
+    const text = (s: string) => translateLines(s.split("\n")).map((l) => l.text);
+    for (const s of ["Map contains 3 additional Shrines", "Area contains 3 additional Shrines", "Your Maps contain 3 additional Shrines"]) expect(text(s)).toEqual(["Haritada fazladan 3 Shrine var"]);
+    expect(text("Adds Abysses to a Map\n10 uses remaining")).toEqual(["Haritaya Abyss'ler ekler", "10 kullanım kaldı"]);
+    expect(text("Players and their Minions deal no damage for 3 out of every 10 seconds")).toEqual(["Her 10 saniyenin 3 saniyesinde oyuncular ve Minyonları hasar vermez"]);
+    expect(text("-10% maximum Player Resistances")).toEqual(["Oyuncuların maksimum Dirençleri -%10"]);
   });
 });
