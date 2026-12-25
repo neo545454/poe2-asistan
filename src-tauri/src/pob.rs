@@ -74,6 +74,9 @@ pub fn open() -> bool {
     })
 }
 
+/// GitHub bu adresi her zaman son sürümün kurulum dosyasına yönlendirir.
+pub const DOWNLOAD: &str = "https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases/latest/download/PathOfBuildingCommunity-PoE2-Setup.exe";
+
 const INSTALL_NAME: &str = "Path of Building Community (PoE2)";
 const WINDOW_TITLE: &str = "Path of Building (PoE2)";
 

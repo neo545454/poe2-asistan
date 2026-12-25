@@ -150,6 +150,12 @@ fn open_pob2() -> bool {
     pob::open()
 }
 
+/// PoB2'nin son sürümünün kurulum dosyasını tarayıcıda indirir.
+#[tauri::command]
+fn download_pob2() {
+    browse(pob::DOWNLOAD);
+}
+
 #[tauri::command]
 async fn follow_build(app: State<'_, App>, path: String) -> Result<Value, Value> {
     app.build.follow(std::path::Path::new(&path)).await
@@ -173,6 +179,16 @@ async fn compare_item(app: State<'_, App>, item: String) -> Result<Option<Value>
 #[tauri::command]
 async fn improve_build(app: State<'_, App>, part: String, goal: String) -> Result<Value, Value> {
     app.build.improve(&part, &goal).await
+}
+
+#[tauri::command]
+async fn passive_tree(app: State<'_, App>) -> Result<Value, Value> {
+    app.build.tree().await
+}
+
+#[tauri::command]
+async fn passive_node(app: State<'_, App>, id: u32) -> Result<Value, Value> {
+    app.build.node(id).await
 }
 
 #[tauri::command]
@@ -241,16 +257,21 @@ fn popup_height(game: i32, content: f64) -> i32 {
 /// Yalnızca trade sitesi açılabilir.
 #[tauri::command]
 fn open_trade_site(url: String) -> Result<(), String> {
-    use windows::{
-        core::{w, HSTRING},
-        Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
-    };
     let parsed = reqwest::Url::parse(&url).map_err(|e| e.to_string())?;
     if parsed.scheme() != "https" || parsed.host_str() != Some("www.pathofexile.com") {
         return Err("Adrese izin verilmiyor".into());
     }
-    unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(parsed.as_str()), None, None, SW_SHOWNORMAL) };
+    browse(parsed.as_str());
     Ok(())
+}
+
+/// Adresi varsayılan tarayıcıda açar.
+fn browse(url: &str) {
+    use windows::{
+        core::{w, HSTRING},
+        Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
+    };
+    unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(url), None, None, SW_SHOWNORMAL) };
 }
 
 /// Güncelleme adresi henüz ayarlanmadıysa "not_configured" döner.
@@ -633,10 +654,13 @@ pub fn run() {
             saved_builds,
             follow_build,
             open_pob2,
+            download_pob2,
             set_build_skill,
             remove_build,
             compare_item,
             improve_build,
+            passive_tree,
+            passive_node,
             apply_build,
             adopt_build,
             revert_build,

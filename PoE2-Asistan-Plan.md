@@ -1,24 +1,24 @@
 # PoE2 Asistan: Proje Planı
 
 **Tarih:** 22 Aralık 2026 (güncelleme: 25 Aralık 2026)
-**Durum:** 1. aşama (0.1.0) ve 2. aşama (0.2.0) bitti. 3. aşama sürüyor. Son yayımlanan sürüm: 0.3.0 (24 Aralık 2026). Ayrıntı: [Nerede kaldık](#nerede-kaldık)
+**Durum:** 1. aşama (0.1.0) ve 2. aşama (0.2.0) bitti. 3. aşama sürüyor. Son yayımlanan sürüm: 0.4.0 (25 Aralık 2026). Ayrıntı: [Nerede kaldık](#nerede-kaldık)
 **Ad:** "PoE2 Asistan" geçici isim.
 
 ## Nerede kaldık
 
 **Sırada**
-1. 0.3.0 yayımlandı (24 Aralık 2026). Eski adresi arayan 0.1.0 ve 0.2.0 kendiliğinden güncellenemez, 0.3.0 bir kez elle kurulur. Program içinden güncelleme bir sonraki sürümde ilk kez gerçekten denenecek.
-2. Deneme sürümünün oyunda denenmesi (proje sahibi): önerileri birlikte uygulama, "Pazarda ara", maliyet hesabı (sürerken Ctrl+D beklemeden çalışıyor mu, Lineage support fiyatı geliyor mu), Türkçe patch notları, üst çubuktaki tuş atama, "Karakterimi güncelle" (PoB2 açılıyor mu, kayıttan sonra karakter yenileniyor mu), omen, waystone, tablet ve Atlas simgelerinde Ctrl+T. Kurulu 0.3.0 açıkken deneme sürümü açılmaz; önce o kapatılır
-3. Sorun çıkmazsa 0.4.0'ın yayımlanması (proje sahibinin onayıyla)
-4. 3. aşamanın kalanı: internetteki güncel build'leri toplayıp geliştirme (önce otomatik okumaya izin veren kaynaklar belirlenecek), en iyi 3 build'in karşılaştırılması, item'larda "şart / iyi olur / fark etmez" tablosu
+1. 0.4.0 yayımlandı (25 Aralık 2026). Kurulu 0.3.0'ın program içinden 0.4.0'a güncellenmesi ilk gerçek deneme olacak. Eski adresi arayan 0.1.0 ve 0.2.0 kendiliğinden güncellenemez, yeni sürüm bir kez elle kurulur.
+2. 0.4.0'ın oyunda denenmesi (proje sahibi): önerileri birlikte uygulama, "Pazarda ara", maliyet hesabı (sürerken Ctrl+D beklemeden çalışıyor mu, Lineage support fiyatı geliyor mu), Türkçe patch notları, üst çubuktaki tuş atama, "Karakterimi güncelle" (PoB2 açılıyor mu, kayıttan sonra karakter yenileniyor mu), pasif ağacından seçim, omen, waystone, tablet ve Atlas simgelerinde Ctrl+T. Kurulu program açıkken deneme sürümü açılmaz; önce o kapatılır
+3. 3. aşamanın kalanı: internetteki güncel build'leri toplayıp geliştirme (önce otomatik okumaya izin veren kaynaklar belirlenecek), en iyi 3 build'in karşılaştırılması, item'larda "şart / iyi olur / fark etmez" tablosu
 
 **3. aşama** (sürüyor)
 - [x] "En çok ne kazandırır?": yeni puanın yeri, pasif değişimi, support değişimi ve item özellikleri. Hedef: dengeli, hasar, dayanıklılık. Her öneri motorda baştan hesaplanır; direnci, niteliği, ruhu veya manası yetmeyen pasif ve support değişiklikleri elenir.
-- [x] Önerileri birlikte uygulama (25 Aralık 2026, henüz yayımlanmadı): kutucukla seçilenler PoB2'nin kendi işlevleriyle uygulanır, çıkan build baştan yüklenip hesaplanır. "Bu build'le devam et" programda o build'e geçer, "Kendi build'ime dön" geri alır. PoB2 kodu isteğe bağlıdır; PoB2 kurmak gerekmez.
-- [x] Item önerisinde "Pazarda ara" (25 Aralık 2026, henüz yayımlanmadı): o yuvanın item türünde yalnızca önerilen özelliği ve karakterin seviyesine uyan item'ları hemen arar. Takılı item'ın özellikleri işaretsiz listelenir, istenen eklenip yeniden aranır. PoB2'deki 1689 item özelliği satırının 1687'si sitede aranabiliyor.
-- [x] Maliyet hesabı (25 Aralık 2026, henüz yayımlanmadı): birlikte hesaplanan item'ların ve Lineage support'ların yaklaşık fiyatı ve toplamı. Yeni özelliği taşıyıp takılı item'ın olabildiğince çok özelliğini koruyan ilanlar aranır (en az 3 ilan çıkan en sıkı arama), fiyat en ucuz 10 ilanın ortancasıdır. Kur poe.ninja'dan gelir. Bütçe yazılırsa en az kayıpla neyin bırakılacağı motorda hesaplanır. İstek hakkının yarısı Ctrl+D'ye kalır.
-- [x] PoB2 kaydını izleme (25 Aralık 2026, henüz yayımlanmadı): PoB2'de kayıtlı build bir kez seçilir; dosya değişince karakter birkaç saniyede kendiliğinden güncellenir, seçili yetenek adıyla korunur, önerilerle kurulan build kapanır. Dosya yalnızca okunur. PoB2'deki gibi hesap izniyle doğrudan bağlanmak için GGG'den uygulama kimliği gerekir; GGG 25 Aralık 2026'da yeni başvuru almıyordu. PoB2'nin kimliği veya girişi kullanılmaz.
-- [x] "Karakterimi güncelle" düğmesi (25 Aralık 2026, henüz yayımlanmadı): PoB2'yi açar veya açıksa öne getirir, adımları yazar, yeni kaydı görünce "Karakterin güncellendi" der. İzlenen kayıt yoksa düğmeden sonra PoB2'ye kaydedilen ilk build izlenmeye başlar. PoB2'nin içindeki düğmelere program basmaz. PoB2'nin gerçekten açılması henüz denenmedi.
+- [x] Önerileri birlikte uygulama (25 Aralık 2026, 0.4.0): kutucukla seçilenler PoB2'nin kendi işlevleriyle uygulanır, çıkan build baştan yüklenip hesaplanır. "Bu build'le devam et" programda o build'e geçer, "Kendi build'ime dön" geri alır. PoB2 kodu isteğe bağlıdır; PoB2 kurmak gerekmez.
+- [x] Item önerisinde "Pazarda ara" (25 Aralık 2026, 0.4.0): o yuvanın item türünde yalnızca önerilen özelliği ve karakterin seviyesine uyan item'ları hemen arar. Takılı item'ın özellikleri işaretsiz listelenir, istenen eklenip yeniden aranır. PoB2'deki 1689 item özelliği satırının 1687'si sitede aranabiliyor.
+- [x] Maliyet hesabı (25 Aralık 2026, 0.4.0): birlikte hesaplanan item'ların ve Lineage support'ların yaklaşık fiyatı ve toplamı. Yeni özelliği taşıyıp takılı item'ın olabildiğince çok özelliğini koruyan ilanlar aranır (en az 3 ilan çıkan en sıkı arama), fiyat en ucuz 10 ilanın ortancasıdır. Kur poe.ninja'dan gelir. Bütçe yazılırsa en az kayıpla neyin bırakılacağı motorda hesaplanır. İstek hakkının yarısı Ctrl+D'ye kalır.
+- [x] PoB2 kaydını izleme (25 Aralık 2026, 0.4.0): PoB2'de kayıtlı build bir kez seçilir; dosya değişince karakter birkaç saniyede kendiliğinden güncellenir, seçili yetenek adıyla korunur, önerilerle kurulan build kapanır. Dosya yalnızca okunur. PoB2'deki gibi hesap izniyle doğrudan bağlanmak için GGG'den uygulama kimliği gerekir; GGG 25 Aralık 2026'da yeni başvuru almıyordu. PoB2'nin kimliği veya girişi kullanılmaz.
+- [x] "Karakterimi güncelle" düğmesi (25 Aralık 2026, 0.4.0): PoB2'yi açar veya açıksa öne getirir, adımları yazar, yeni kaydı görünce "Karakterin güncellendi" der. İzlenen kayıt yoksa düğmeden sonra PoB2'ye kaydedilen ilk build izlenmeye başlar. PoB2'nin içindeki düğmelere program basmaz. PoB2'nin gerçekten açılması henüz denenmedi.
+- [x] Pasif ağacı (25 Aralık 2026, 0.4.0): öneriler ağacın üstünde numarayla görünür, tıklayınca seçilir. Öneri olmayan bir pasife tıklanınca yolu ve kazancı motorda hesaplanır. Ascendancy pasifleri çizilmez; yalnızca silah seti puanıyla alınanların üzerinden gidilen pasifler seçilemez.
 - Birlikte uygulamada yoldaki nitelik düğümlerine en iyi sonucu veren nitelik seçilir. Aynı yuvayı isteyen support'lardan ilki uygulanır, kalanlar "hesaba katılmadı" diye yazılır. Birkaç yuvaya uyan item özelliği listedeki ilk uygun yuvaya eklenir.
 - Düzeltildi: pasif değiştirme önerileri, iki dal birlikte sökülünce kopan başka pasifleri görmüyor ve kazancı fazla gösterebiliyordu (0.3.0'da var).
 - Proje sahibinin karakterinde denenen pasif önerileri, PoB2'nin kendi düğüm alma ve sökme işlevleriyle uygulanınca aynı DPS'i verdi. Dayanıklılık önerilene eşit veya biraz daha yüksek çıktı (yoldaki nitelik düğümleri hesaba katılmıyor).
@@ -52,8 +52,8 @@
 **Çevirilerin durumu**
 - Gem'ler: 876 açıklama ve oyuncu gem'lerindeki 2385 istatistik kalıbının 2383'ü
 - Unique'ler: PoB2 listesindeki 499 unique'in özellikleri. Özel adlar (Avatar of Fire gibi) İngilizce kalır; hikâye metinleri ve parantezli notlar gösterilmez.
-- Omen, para birimi, essence, alloy, rün, anahtar ve görev item'ları (25 Aralık 2026, henüz yayımlanmadı): PoE2 Wiki'deki 1278 açıklama bloğunun fuar hediyesi bir item dışında hepsi. Metinler kalıp olarak çevrilir, satır sonunun yeri fark etmez. Kozmetik item'lar çevrilmedi.
-- Atlas ve haritalar (25 Aralık 2026, henüz yayımlanmadı): poe2db'deki açıklamalı 140 harita simgesi ekrandan okunur; pazar verisindeki 277 harita, waystone ve tablet cümlesinin 274'ü. Breach, Shrine, Strongbox gibi mekanik adları İngilizce kalır. Harita düğümlerinin kendi kartı (ad, boss) çevrilmez.
+- Omen, para birimi, essence, alloy, rün, anahtar ve görev item'ları (25 Aralık 2026, 0.4.0): PoE2 Wiki'deki 1278 açıklama bloğunun fuar hediyesi bir item dışında hepsi. Metinler kalıp olarak çevrilir, satır sonunun yeri fark etmez. Kozmetik item'lar çevrilmedi.
+- Atlas ve haritalar (25 Aralık 2026, 0.4.0): poe2db'deki açıklamalı 140 harita simgesi ekrandan okunur; pazar verisindeki 277 harita, waystone ve tablet cümlesinin 274'ü. Breach, Shrine, Strongbox gibi mekanik adları İngilizce kalır. Harita düğümlerinin kendi kartı (ad, boss) çevrilmez.
 - Pasif node'lar: ağaçtaki bütün özellikler. Oyun pasifte metin kopyalatmadığı için (proje sahibi denedi) ekrandan okunur.
 
 **1. aşamanın bitmesi için kalan**

@@ -1,4 +1,4 @@
-import { type Applied, type Character, type Goal, type Improvements, type ItemChange, type PassiveChange, type PassiveNode, type Settings, type SupportChange, type Wanted, api } from "../api";
+import { type Applied, type Character, type Goal, type Improvements, type ItemChange, type PassiveChange, type PassiveNode, type Settings, type SupportChange, type TreeData, type Wanted, api } from "../api";
 import { loadDescriptions } from "../core/data";
 import { dps, slotName } from "../core/stats";
 import { toTurkish } from "../core/turkish";
@@ -7,6 +7,7 @@ import { buildError, details, verdict } from "./compare";
 import { type Change, costView } from "./cost";
 import { h } from "./dom";
 import { inLanguage } from "./language";
+import { type Camera, treeView } from "./tree";
 
 const GOALS: Goal[] = ["balanced", "dps", "ehp"];
 const PARTS = ["passives", "supports", "items"] as const;
@@ -16,17 +17,23 @@ interface Run {
   character: Character; goal: Goal; found: Partial<Improvements>; error?: unknown; busy: boolean;
   /** Seçilen öneriler ve ekranda görünen adları */
   chosen: Map<Change, string>;
+  /** Önerilerde olmayan, ağaca tıklanarak eklenen pasifler */
+  own: PassiveChange[];
   together?: { result?: Applied; names: string[]; error?: unknown; cost?: ReturnType<typeof costView> };
 }
 /** Sekme veya dil değişince yeniden hesaplanmaz. */
 let run: Run | undefined;
 let goal: Goal = "balanced";
 let redraw = () => {};
+/** Ağaç karakter başına bir kez alınır; bakılan yer sekme veya dil değişince korunur. */
+let tree: { character: Character; data: Promise<TreeData>; camera: Partial<Camera> } | undefined;
+/** Haritadan seçilince listedeki kutucuk da işaretlenir. */
+const boxes = new Map<Change, HTMLInputElement>();
 /** Yalnızca seçim çubuğunu ve birlikte sonucu çizer; listede açık ayrıntılar ve kaydırma yeri korunur. */
 let drawBar = () => {};
 
 async function start(character: Character) {
-  const mine: Run = (run = { character, goal, found: {}, busy: true, chosen: new Map() });
+  const mine: Run = (run = { character, goal, found: {}, busy: true, chosen: new Map(), own: [] });
   redraw();
   try {
     await loadDescriptions();
@@ -74,20 +81,74 @@ export function showImprovements(character: Character, work: Work, find: (wanted
     else run.chosen.delete(change);
     run.together = undefined;
     drawBar();
+    map?.draw();
   };
+  let map: ReturnType<typeof treeView> | undefined;
+  const place = h("div", { className: "tree-place" });
+  const own = h("ul", {});
+  const ownSection = h("section", {}, h("h3", {}, t("treeOwn")), own);
+  const toggle = (change: PassiveChange) => {
+    const on = !run?.chosen.has(change);
+    choose(change, change.target.name, on);
+    const box = boxes.get(change);
+    if (box) box.checked = on;
+  };
+  const openTree = async () => {
+    if (tree?.character !== character) tree = { character, data: api.tree(), camera: {} };
+    const { data, camera } = tree;
+    try {
+      const passives = (list: Iterable<Change>) => [...list].filter((c): c is PassiveChange => "target" in c);
+      map = treeView({
+        data: await data, camera, toggle,
+        suggested: () => run?.found.passives?.points ?? [],
+        own: () => run?.own ?? [],
+        chosen: () => passives(run?.chosen.keys() ?? []),
+        pick: async (id) => {
+          const mine = run;
+          const change = await api.treeNode(id);
+          // Hesap sürerken hedef veya karakter değiştiyse seçim artık geçersizdir.
+          if (!mine || run !== mine) return;
+          mine.own.push(change);
+          mine.chosen.set(change, change.target.name);
+          own.append(passive(change));
+          ownSection.hidden = false;
+          choose(change, change.target.name, true);
+        },
+      });
+      place.replaceChildren(map.root);
+    } catch {
+      if (tree?.data === data) tree = undefined;
+      place.replaceChildren(h("p", { className: "note" }, t("treeFailed")));
+    }
+  };
+  let opened = false;
+  // Hedef hesap sürerken de değiştirilebilir; hesap yeni hedefle baştan başlar.
+  // Bölümler bittikçe açık liste kapanmasın diye bu satır yeniden çizilmez.
+  const select = h("select", { ariaLabel: t("goal"), onchange: () => { goal = select.value as Goal; void start(character); } },
+    ...GOALS.map((g) => h("option", { value: g }, t(`goal_${g}` as Key))));
+  select.value = goal;
+  const hint = h("p", { className: "note" });
+  const button = h("button", { type: "button", className: "primary", onclick: () => void start(character) });
+  const controls = h("div", { className: "actions-inline" }, h("label", {}, `${t("goal")}: `, select), button);
+  root.append(h("h2", {}, t("improve")), hint, controls);
   redraw = () => {
-    const select = h("select", { ariaLabel: t("goal"), disabled: !!run?.busy, onchange: () => { goal = select.value as Goal; void start(character); } },
-      ...GOALS.map((g) => h("option", { value: g }, t(`goal_${g}` as Key))));
-    select.value = goal;
-    root.replaceChildren(
-      h("h2", {}, t("improve")),
-      h("p", { className: "note" }, t(run ? "improveAlone" : "improveHint")),
-      h("div", { className: "actions-inline" }, h("label", {}, `${t("goal")}: `, select),
-        h("button", { type: "button", className: "primary", disabled: !!run?.busy, onclick: () => void start(character) }, t(run ? "improveAgain" : "improveRun"))),
-      ...(run ? sections(run.found, (change) => find({ lines: change.lines, slots: change.slots, equipped: run?.found.items?.equipped ?? {}, level: character.level })) : []),
+    hint.textContent = t(run ? "improveAlone" : "improveHint");
+    button.textContent = t(run ? "improveAgain" : "improveRun");
+    button.disabled = !!run?.busy;
+    while (controls.nextSibling) controls.nextSibling.remove();
+    boxes.clear();
+    own.replaceChildren(...(run?.own ?? []).map((change) => passive(change)));
+    ownSection.hidden = !run?.own.length;
+    if (run?.found.passives && !opened) {
+      opened = true;
+      void openTree();
+    }
+    root.append(
+      ...(run ? sections(run.found, (change) => find({ lines: change.lines, slots: change.slots, equipped: run?.found.items?.equipped ?? {}, level: character.level }), [place, ownSection]) : []),
       bar,
       h("p", { className: "message", role: "status" }, run?.busy ? t("improving") : run?.error ? buildError(run.error) : ""));
     drawBar();
+    map?.draw();
   };
   redraw();
   return root;
@@ -140,9 +201,12 @@ function combined(result: Applied, names: string[], work: Work) {
     code);
 }
 
-function sections({ passives, supports, items }: Partial<Improvements>, find: (change: ItemChange) => void): HTMLElement[] {
+function sections({ passives, supports, items }: Partial<Improvements>, find: (change: ItemChange) => void, map: HTMLElement[]): HTMLElement[] {
   return [
-    ...(passives ? [section("impPoints", "impPointsHint", passives.points.map(passive)), section("impSwaps", "impSwapsHint", passives.swaps.map(passive))] : []),
+    ...(passives ? [
+      h("section", {}, h("h3", {}, t("impPoints")), h("p", { className: "note" }, t("impPointsHint")), map[0],
+        passives.points.length ? h("ul", {}, ...passives.points.map((change, i) => passive(change, i + 1))) : h("p", { className: "note" }, t("nothingBetter"))),
+      map[1], section("impSwaps", "impSwapsHint", passives.swaps.map((change) => passive(change)))] : []),
     ...(supports ? [section("impSupports", undefined, supports.supports.map(support), supports.kept?.length ? t("kept", { g: supports.kept.join(", ") }) : undefined)] : []),
     ...(items ? [section("impItems", "impItemsHint", items.items.map((change) => item(change, find)))] : []),
   ];
@@ -156,6 +220,7 @@ const line = (text: string) => inLanguage(toTurkish(text), text);
 
 function row(change: Change, name: string, title: Array<Node | string | false>, ...more: Array<Node | false>) {
   const box = h("input", { type: "checkbox", ariaLabel: t("select", { g: name }), checked: !!run?.chosen.has(change), onchange: () => choose(change, name, box.checked) });
+  boxes.set(change, box);
   return h("li", { className: "choice" }, box, h("details", {},
     h("summary", {}, h("span", { className: "what" }, ...title),
       h("span", { className: "gain" }, verdict(t("dpsLabel"), ...dps(change.before, change.after)), verdict(t("ehpLabel"), change.before.TotalEHP, change.after.TotalEHP))),
@@ -167,11 +232,11 @@ function nodes(title: Key, list: PassiveNode[]) {
     h("li", {}, h("strong", { className: node.notable ? "key" : "" }, node.name), ...node.lines.map((text) => h("div", { className: "sub" }, ...line(text)))))));
 }
 
-const passive = (change: PassiveChange) => row(change, change.target.name,
-  [h("strong", {}, change.target.name), h("small", {}, t("points", { n: change.points }))],
+const passive = (change: PassiveChange, number?: number) => row(change, change.target.name,
+  [h("strong", {}, number ? `${number}. ${change.target.name}` : change.target.name), h("small", {}, t("points", { n: change.points }))],
   change.unmeasured === true && h("p", { className: "note" }, t("unmeasured")),
   !!change.remove?.length && nodes("remove", change.remove),
-  nodes("take", change.add));
+  change.add.length > 0 && nodes("take", change.add));
 
 const support = (change: SupportChange) => row(change, change.gem,
   [h("strong", {}, change.gem), h("small", {}, change.replaced ? t("insteadOf", { g: change.replaced }) : t("emptySocket")), !!change.lineage && h("span", { className: "badge" }, t("lineage"))],

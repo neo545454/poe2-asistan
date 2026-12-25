@@ -89,6 +89,7 @@ export interface Applied extends Effect {
   code: string;
 }
 export interface PassiveChange extends Suggestion {
+  apply: { kind: "passive"; add: number[]; remove: number[] };
   points: number;
   target: PassiveNode;
   add: PassiveNode[];
@@ -97,6 +98,14 @@ export interface PassiveChange extends Suggestion {
   /** Sökülenlerden birinin değerini PoB2 ölçemiyor */
   unmeasured?: true;
 }
+export interface TreeNode {
+  id: number; x: number; y: number; name: string; lines: string[];
+  kind: "small" | "attribute" | "notable" | "keystone" | "socket" | "start";
+  /** Karakter bu pasifi almış */
+  taken?: true;
+}
+/** Çizgiler: iki pasifin kimliği, yaysa dairenin ortası da */
+export interface TreeData { nodes: TreeNode[]; edges: Array<[number, number, number?, number?]> }
 export interface SupportChange extends Suggestion { gem: string; about?: string; replaced?: string; lineage?: true }
 export interface ItemChange extends Suggestion { slots: string[]; affix: "Prefix" | "Suffix"; lines: string[] }
 /** Önerilen özelliğin pazarda aranması: hangi yuvalar için, hangi satırlar */
@@ -126,11 +135,14 @@ export const api = {
   loadBuild: (code: string) => invoke<Character>("load_build", { code }),
   savedBuilds: () => invoke<SavedBuild[]>("saved_builds"),
   openPob2: () => invoke<boolean>("open_pob2"),
+  downloadPob2: () => invoke<void>("download_pob2"),
   followBuild: (path: string) => invoke<Character>("follow_build", { path }),
   buildSkill: (skill: number) => invoke<Character>("set_build_skill", { skill }),
   removeBuild: () => invoke<void>("remove_build"),
   compare: (item: string) => invoke<Comparison | null>("compare_item", { item }),
   improve: <P extends keyof Improvements>(part: P, goal: Goal) => invoke<Improvements[P]>("improve_build", { part, goal }),
+  tree: () => invoke<TreeData>("passive_tree"),
+  treeNode: (id: number) => invoke<PassiveChange>("passive_node", { id }),
   applyChanges: (changes: unknown[], goal: Goal) => invoke<Applied>("apply_build", { changes, goal }),
   adoptBuild: (code: string) => invoke<Character>("adopt_build", { code }),
   revertBuild: () => invoke<Character>("revert_build"),

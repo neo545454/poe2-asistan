@@ -232,6 +232,35 @@ mod tests {
         assert_eq!(call(&handle, json!({ "cmd": "stats" })), before);
     }
 
+    #[test]
+    fn picks_passives_on_the_tree() {
+        let (_lua, handle) = start().unwrap();
+        assert_eq!(call(&handle, json!({ "cmd": "tree" }))["error"]["code"], "no_build");
+        call(&handle, json!({ "cmd": "load", "code": BUILD }));
+        let before = call(&handle, json!({ "cmd": "stats" }));
+        let tree = call(&handle, json!({ "cmd": "tree" }));
+        let nodes = tree["ok"]["nodes"].as_array().unwrap();
+        let ids: std::collections::HashSet<u64> = nodes.iter().map(|n| n["id"].as_u64().unwrap()).collect();
+        let edges = tree["ok"]["edges"].as_array().unwrap();
+        println!("{} pasif, {} çizgi, {} bayt", nodes.len(), edges.len(), tree.to_string().len());
+        assert!(nodes.len() > 1000 && edges.len() > 1000);
+        assert!(edges.iter().all(|e| ids.contains(&e[0].as_u64().unwrap()) && ids.contains(&e[1].as_u64().unwrap()) && matches!(e.as_array().unwrap().len(), 2 | 4)));
+        // Öneriyle aynı pasif haritadan seçilince aynı sonuç çıkar.
+        let found = call(&handle, json!({ "cmd": "improve", "part": "passives", "goal": "ehp" }));
+        let offered = &found["ok"]["points"][0];
+        assert!(ids.contains(&offered["target"]["id"].as_u64().unwrap()));
+        let picked = call(&handle, json!({ "cmd": "node", "id": offered["target"]["id"] }));
+        assert_eq!((&picked["ok"]["points"], &picked["ok"]["after"]), (&offered["points"], &offered["after"]), "{picked}");
+        // Uzaktaki bir pasif de seçilip uygulanabilir.
+        let far = nodes.iter().filter(|n| n["kind"] == "notable")
+            .map(|n| call(&handle, json!({ "cmd": "node", "id": n["id"] })))
+            .find(|n| n["ok"]["points"].as_u64() > Some(12)).unwrap();
+        let result = check_apply(&handle, &[far["ok"]["apply"].clone()]);
+        assert_eq!((&result["skipped"], &result["points"]), (&json!([]), &far["ok"]["points"]), "{result}");
+        assert_eq!(call(&handle, json!({ "cmd": "node", "id": 1 }))["error"]["code"], "no_path");
+        assert_eq!(call(&handle, json!({ "cmd": "stats" })), before);
+    }
+
     /// Önerilen değişiklikleri birlikte uygular; karakter değişmemeli, verilen kod aynı sonucu vermelidir.
     fn check_apply(handle: &Function, changes: &[Value]) -> Value {
         let before = call(handle, json!({ "cmd": "stats" }));

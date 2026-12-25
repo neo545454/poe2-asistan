@@ -206,6 +206,18 @@ impl Build {
         self.ask(character, Some(json!({ "cmd": "improve", "part": part, "goal": goal }))).await
     }
 
+    /// Pasif ağacının haritası
+    pub async fn tree(&self) -> Result<Value, Value> {
+        let character = self.character().ok_or_else(|| error("no_build"))?;
+        self.ask(character, Some(json!({ "cmd": "tree" }))).await
+    }
+
+    /// Haritada seçilen pasifin yolu ve kazancı
+    pub async fn node(&self, id: u32) -> Result<Value, Value> {
+        let character = self.character().ok_or_else(|| error("no_build"))?;
+        self.ask(character, Some(json!({ "cmd": "node", "id": id }))).await
+    }
+
     /// Seçilen önerilerin birlikte sonucu ve çıkan build'in kodu. Kayıtlı karakter değişmez.
     pub async fn apply(&self, changes: Value, goal: &str) -> Result<Value, Value> {
         let character = self.character().ok_or_else(|| error("no_build"))?;

@@ -551,6 +551,62 @@ function commands.improve(request)
 	return run(calc, base, scorer(request.goal, base))
 end
 
+local function array(list) return setmetatable(list, { __jsontype = "array" }) end
+local KINDS = { Notable = "notable", Keystone = "keystone", Socket = "socket", ClassStart = "start" }
+
+-- Haritada çizilecek ağaç. Yükselme (ascendancy) pasifleri ayrı puanla alındığı için, bu karakterin ulaşamadığı kilitli pasifler
+-- ve puanla alınmayan görev ödülleri de seçilemeyeceği için gösterilmez.
+function commands.tree()
+	need_build()
+	local spec, nodes, edges, shown = build.spec, {}, {}, {}
+	for id, node in pairs(spec.nodes) do
+		local reachable = node.type == "ClassStart" or (node.alloc or node.path) and #node.linked > 0
+		if node.x and node.group and not node.ascendancyName and reachable and node.type ~= "OnlyImage" and node.type ~= "Mastery" then
+			local info = node_info(node)
+			shown[id] = true
+			nodes[#nodes + 1] = { id = id, x = math.floor(node.x + 0.5), y = math.floor(node.y + 0.5), name = info.name, lines = info.lines,
+				kind = KINDS[node.type] or node.isAttribute and "attribute" or "small", taken = node.alloc and true or nil }
+		end
+	end
+	-- Çizgi: iki pasif; yaysa dairenin ortası da yazılır. Hesap PoB2'nin BuildConnector'ıyla aynıdır.
+	local radii = spec.tree.orbitRadii
+	for id, node in pairs(spec.tree.nodes) do
+		for _, connection in pairs(shown[id] and node.connections or {}) do
+			local other = shown[connection.id] and connection.id ~= id and spec.tree.nodes[connection.id]
+			if other and not node.classesStart and not other.classesStart then
+				local edge = { id, other.id }
+				local radius = connection.orbit ~= 0 and radii[math.abs(connection.orbit) + 1]
+				if radius then
+					local dx, dy = other.x - node.x, other.y - node.y
+					local distance = math.sqrt(dx * dx + dy * dy)
+					if distance > 0 and distance < radius * 2 then
+						local side = math.sqrt(radius * radius - distance * distance / 4) * (connection.orbit > 0 and 1 or -1)
+						edge[3], edge[4] = node.x + dx / 2 + side * dy / distance, node.y + dy / 2 - side * dx / distance
+					end
+				elseif node.g == other.g and node.o == other.o then
+					edge[3], edge[4] = node.group.x, node.group.y
+				end
+				edges[#edges + 1] = array(edge)
+			end
+		end
+	end
+	return { nodes = array(nodes), edges = array(edges) }
+end
+
+-- Haritada tıklanan pasif: en kısa yolu ve yalnız başına kazandıracağı.
+function commands.node(request)
+	need_build()
+	local spec = build.spec
+	local node = spec.nodes[request.id]
+	local path = node and not node.alloc and not node.ascendancyName and not node.isOnlyWeaponSet and node.path and spec:GetAllocationPath(node, 0)
+	if not path or #path == 0 then fail("no_path") end
+	local calc, base = build.calcsTab:GetMiscCalculator()
+	local result = compared(base, calc({ addNodes = set(path) }))
+	result.points, result.add, result.target = #path, node_list(path), node_info(node)
+	result.apply = { kind = "passive", add = ids(path), remove = ids({}) }
+	return result
+end
+
 -- Seçilen önerileri açık karaktere uygular. Birlikte uygulanamayanların sıra numaraları skipped listesine eklenir.
 local MAX_AFFIXES = 3
 local apply = {}

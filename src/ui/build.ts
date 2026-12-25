@@ -18,6 +18,8 @@ let character: Character | null | undefined;
 /** "Karakterimi güncelle"ye basıldıktan sonra: adımlar gösterilir, PoB2'deki yeni kayıt beklenir. */
 let refresh: { state: "waiting" | "done"; found: boolean; since: number } | undefined;
 
+const downloadPob = () => h("button", { type: "button", onclick: () => void api.downloadPob2() }, t("downloadPob"));
+
 /** İzlenen PoB2 kaydı değişince motor karakteri yeniler. */
 export function updateCharacter(info: Character) {
   character = info;
@@ -57,6 +59,7 @@ function refresher(info: Character, work: (task: () => Promise<Character | null>
       h("button", { type: "button", className: "primary", onclick: () => void start() }, t(refresh?.state === "waiting" ? "refreshAgain" : "refreshCharacter")),
       refresh?.state === "waiting" ? h("div", {},
         h("p", {}, t(refresh.found ? "refreshSteps" : "refreshNoPob")),
+        !refresh.found && downloadPob(),
         h("ol", {}, ...steps.map((s) => h("li", {}, s))),
         h("p", { className: "note", role: "status" }, t("refreshWaiting"))) : "");
   };
@@ -76,7 +79,8 @@ function savedBuilds(work: (task: () => Promise<Character | null>) => Promise<vo
       h("p", { className: "note" }, t(list.length ? "savedHint" : "savedNone")),
       h("p", { className: "actions-inline" }, list.length > 0 && select,
         list.length > 0 && h("button", { type: "button", className: "primary", onclick: () => work(() => api.followBuild(select.value)) }, t("follow")),
-        h("button", { type: "button", onclick: () => void load() }, t("refreshList"))));
+        h("button", { type: "button", onclick: () => void load() }, t("refreshList")),
+        !list.length && downloadPob()));
   };
   void load();
   return root;
@@ -135,6 +139,7 @@ function summary(info: Character, work: (task: () => Promise<Character | null>) 
       h("h1", {}, info.ascendancy && info.ascendancy !== "None" ? info.ascendancy : info.class),
       h("p", {}, `${info.class}, ${t("buildLevel", { n: info.level })}`)),
     !!info.follow && h("p", { className: "note" }, t("following", { b: info.follow.name, d: when(info.follow.time) })),
+    !info.follow && !info.planned && h("p", { className: "note" }, t("fromCode")),
     refresher(info, work),
     !!info.planned && h("div", { className: "plan" }, h("span", {}, t("planned")), h("button", { type: "button", onclick: () => work(api.revertBuild) }, t("revert"))),
     h("label", { className: "field" }, h("span", {}, t("buildSkill")), h("span", {}, skill)),
