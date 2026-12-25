@@ -1,14 +1,14 @@
 # PoE2 Asistan: Proje Planı
 
 **Tarih:** 22 Aralık 2026 (güncelleme: 25 Aralık 2026)
-**Durum:** 1. aşama (0.1.0) ve 2. aşama (0.2.0) bitti. 3. aşama sürüyor. Son yayımlanan sürüm: 0.4.1 (25 Aralık 2026). Ayrıntı: [Nerede kaldık](#nerede-kaldık)
+**Durum:** 1. aşama (0.1.0) ve 2. aşama (0.2.0) bitti. 3. aşama sürüyor. Son yayımlanan sürüm: 0.4.2 (25 Aralık 2026). Ayrıntı: [Nerede kaldık](#nerede-kaldık)
 **Ad:** "PoE2 Asistan" geçici isim.
 
 ## Nerede kaldık
 
 **Sırada**
-1. 0.4.1 yayımlandı (25 Aralık 2026). Program içinden güncelleme 0.3.0'dan 0.4.0'a geçişte çalıştı; pencerenin güncellemeden sonra kendiliğinden açılması 0.4.1'e geçişte görülecek. Eski adresi arayan 0.1.0 ve 0.2.0 kendiliğinden güncellenemez, yeni sürüm bir kez elle kurulur.
-2. 0.4.1'in oyunda denenmesi (proje sahibi): önerileri birlikte uygulama, "Pazarda ara", maliyet hesabı (sürerken Ctrl+D beklemeden çalışıyor mu, Lineage support fiyatı geliyor mu), Türkçe patch notları, üst çubuktaki tuş atama, "Karakterimi güncelle" (PoB2 açılıyor mu, kayıttan sonra karakter yenileniyor mu), pasif ağacından seçim, omen, waystone, tablet ve Atlas simgelerinde Ctrl+T. Kurulu program açıkken deneme sürümü açılmaz; önce o kapatılır
+1. 0.4.2 yayımlandı (25 Aralık 2026). Program içinden güncelleme 0.3.0'dan 0.4.0'a geçişte çalıştı; pencerenin güncellemeden sonra kendiliğinden açılması 0.4.2'ye geçişte görülecek. Eski adresi arayan 0.1.0 ve 0.2.0 kendiliğinden güncellenemez, yeni sürüm bir kez elle kurulur.
+2. 0.4.2'nin oyunda denenmesi (proje sahibi): önerileri birlikte uygulama, "Pazarda ara", maliyet hesabı (sürerken Ctrl+D beklemeden çalışıyor mu, Lineage support fiyatı geliyor mu), Türkçe patch notları, üst çubuktaki tuş atama, "Karakterimi güncelle" (PoB2 açılıyor mu, kayıttan sonra karakter yenileniyor mu), pasif ağacından seçim, omen, waystone, tablet ve Atlas simgelerinde Ctrl+T. Kurulu program açıkken deneme sürümü açılmaz; önce o kapatılır
 3. 3. aşamanın kalanı: internetteki güncel build'leri toplayıp geliştirme (önce otomatik okumaya izin veren kaynaklar belirlenecek), en iyi 3 build'in karşılaştırılması, item'larda "şart / iyi olur / fark etmez" tablosu
 
 **3. aşama** (sürüyor)

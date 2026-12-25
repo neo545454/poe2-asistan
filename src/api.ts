@@ -140,6 +140,7 @@ export const api = {
   loadBuild: (code: string) => invoke<Character>("load_build", { code }),
   savedBuilds: () => invoke<SavedBuild[]>("saved_builds"),
   openPob2: () => invoke<boolean>("open_pob2"),
+  openDiscord: () => invoke<void>("open_discord"),
   downloadPob2: () => invoke<void>("download_pob2"),
   followBuild: (path: string) => invoke<Character>("follow_build", { path }),
   buildSkills: (skills: number[]) => invoke<Character>("set_build_skills", { skills }),

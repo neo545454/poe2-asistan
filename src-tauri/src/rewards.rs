@@ -168,17 +168,20 @@ impl Prices {
         }
         let rows = found
             .iter()
-            .map(|row| {
+            .filter_map(|row| {
                 let skill = row.skill();
                 let price = match &skill {
                     Some(skill) => self.skills.get(&skill.key()).filter(|p| now.saturating_sub(p.at) < TOO_OLD),
-                    None if row.kind != Kind::Item => None,
+                    None if !matches!(row.kind, Kind::Item | Kind::Bare) => None,
                     None => self.find(&row.name, now),
                 };
                 let pending = skill.is_some() && price.is_none();
                 let price = price.filter(|p| p.divine > 0.0);
+                if row.kind == Kind::Bare && price.is_none() {
+                    return None;
+                }
                 let divine = price.map(|p| p.divine * row.amount.unwrap_or(1) as f64);
-                Row { y: row.y, amount: row.amount, exalted: divine.map(|d| d * self.exalted), divine, thin: price.is_some_and(|p| p.thin || row.kind == Kind::AnySkill), pending }
+                Some(Row { y: row.y, amount: row.amount, exalted: divine.map(|d| d * self.exalted), divine, thin: price.is_some_and(|p| p.thin || row.kind == Kind::AnySkill), pending })
             })
             .collect();
         Some(rows)
@@ -274,6 +277,8 @@ enum Kind {
     AnySkill,
     /// "Support: …"
     Support,
+    /// Başındaki sayı hiç okunamayan satır. Yalnızca adı bilinen bir item'sa gösterilir.
+    Bare,
 }
 
 /// Ekrandan okunan ödül satırı.
@@ -395,12 +400,13 @@ fn rows(lines: &[Line], height: i32) -> Vec<Found> {
         // Ödül yazıları panelin sağ kenarına yaslıdır.
         .filter(|line| 2.0 * line.x - line.left > 0.9)
         .filter_map(|line| {
-            let (amount, name, kind) = parse(&line.text)?;
+            let bare = || has_name(&line.text).then(|| (None, line.text.trim().to_owned(), Kind::Bare));
+            let (amount, name, kind) = parse(&line.text).or_else(bare)?;
             Some(Found { y: (line.y * height as f32) as i32, amount, name, kind })
         })
         .collect();
     found.sort_by_key(|row| row.y);
-    if title || found.len() >= 2 { found } else { Vec::new() }
+    if title || found.iter().filter(|row| row.kind != Kind::Bare).count() >= 2 { found } else { Vec::new() }
 }
 
 /// "3x Regal Orb" → (3, "Regal Orb"). Sayı okunamadıysa boş, satır ödül değilse None.
@@ -424,7 +430,9 @@ fn parse(text: &str) -> Option<(Option<u32>, String, Kind)> {
         let head = text[..at].trim_end();
         let count: String = head.rsplit(char::is_whitespace).next()?.chars().map(digit).collect();
         let name = text[at + x.len_utf8()..].trim();
-        if count.is_empty() || count.len() > 3 || count.chars().any(char::is_alphabetic) || !has_name(name) {
+        // "1x" bazen "nx" okunur: sayı bilinmez ama satır yine ödüldür. "Exalted" gibi sözcükler sayı sanılmaz.
+        let unread = count.chars().any(char::is_alphabetic) && (count.chars().count() > 2 || !text[at + x.len_utf8()..].starts_with(' '));
+        if count.is_empty() || count.len() > 3 || unread || !has_name(name) {
             return None;
         }
         Some((count.parse().ok().filter(|n| *n > 0), name.into(), Kind::Item))
@@ -498,6 +506,8 @@ mod tests {
         assert_eq!(parse("Ix Rune of the Hunt"), Some((Some(1), "Rune of the Hunt".into(), Kind::Item)));
         assert_eq!(parse("10 x Regal Orb"), Some((Some(10), "Regal Orb".into(), Kind::Item)));
         assert_eq!(parse("?x Regal Orb"), Some((None, "Regal Orb".into(), Kind::Item)));
+        assert_eq!(parse("nx Perfect Orb of Augmentation"), Some((None, "Perfect Orb of Augmentation".into(), Kind::Item)));
+        assert_eq!(parse("Thaumaturgic Flux (Level 17)"), None);
         assert_eq!(parse("Runeshape Combinations"), None);
         assert_eq!(parse("Exalted Orb"), None);
         assert_eq!(parse("1x 25"), None);
@@ -532,6 +542,16 @@ mod tests {
         let rows = prices().price(&found, 1000).unwrap();
         assert!((rows[0].exalted.unwrap() - 9.0).abs() < 1e-9);
         assert!(!rows[0].thin && rows[1].exalted.is_none());
+    }
+
+    #[test]
+    fn shows_rows_without_a_count_only_when_known() {
+        let line = |text: &str, y: f32| Line { text: text.into(), x: 0.8, y, left: 0.62, height: 0.03 };
+        // Sayısız satırlar tek başına panel sayılmaz.
+        assert!(rows(&[line("Regal Orb", 0.2), line("Bat Idol", 0.4)], 100).is_empty());
+        let found = rows(&[line("Regal Orb", 0.2), line("Verisium Pile", 0.4), line("3x Regal Orb", 0.6), line("1x Bat Idol", 0.8)], 100);
+        let rows = prices().price(&found, 1000).unwrap();
+        assert_eq!(rows.iter().map(|r| (r.y, r.amount)).collect::<Vec<_>>(), [(20, None), (60, Some(3)), (80, Some(1))]);
     }
 
     #[test]
@@ -669,13 +689,13 @@ mod tests {
             println!("{row:?} {price:?}");
         }
         let rows: usize = std::env::var("ROWS").unwrap().parse().unwrap();
-        assert_eq!(found.len(), rows);
+        assert_eq!(found.iter().filter(|row| row.kind != Kind::Bare).count(), rows);
         // Panel açıkken yalnızca kendi şeridi alınır; alan her turda daralıp kaymamalı.
         let (mut x, mut w) = (panel.x, panel.w);
         for _ in 0..10 {
             let strip = crop(&shot, Rect { x, y: 0, w, h });
             let at = find_panel(&strip, std::env::var("GAME").unwrap().parse().unwrap()).unwrap();
-            assert_eq!(read(&crop(&strip, at)).len(), rows);
+            assert_eq!(read(&crop(&strip, at)).iter().filter(|row| row.kind != Kind::Bare).count(), rows);
             (x, w) = (x + at.x, at.w);
         }
         println!("şerit: {x} {w}");

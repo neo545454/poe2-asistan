@@ -150,6 +150,12 @@ fn open_pob2() -> bool {
     pob::open()
 }
 
+/// Topluluğun Discord davetini tarayıcıda açar.
+#[tauri::command]
+fn open_discord() {
+    browse("https://discord.gg/txkeu2UwWf");
+}
+
 /// PoB2'nin son sürümünün kurulum dosyasını tarayıcıda indirir.
 #[tauri::command]
 fn download_pob2() {
@@ -665,6 +671,7 @@ pub fn run() {
             follow_build,
             open_pob2,
             download_pob2,
+            open_discord,
             set_build_skills,
             remove_build,
             compare_item,

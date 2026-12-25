@@ -109,7 +109,8 @@ async function startMain() {
   const alert = h("p", { className: "alert", role: "alert", hidden: true });
   const content = h("main", {});
   const update = updateBanner();
-  app.append(nav, alert, update.root, content);
+  const footer = h("footer", {});
+  app.append(nav, alert, update.root, content, footer);
 
   const result = h("div", {});
   let redraw = () => {};
@@ -183,6 +184,7 @@ async function startMain() {
   };
   const draw = () => {
     drawNav();
+    footer.replaceChildren(h("span", {}, t("discordText")), h("button", { type: "button", className: "discord", onclick: () => void api.openDiscord() }, t("discord")));
     update.draw();
     views[tab]();
   };
