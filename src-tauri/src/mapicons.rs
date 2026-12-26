@@ -278,10 +278,10 @@ impl Survey {
         Some((mean(|p| p.0), mean(|p| p.1)))
     }
 
-    /// Verilen yere (ilk görüntünün ölçüsüyle) en yakın remnant ve uzaklığı.
-    pub fn nearest_remnant(&self, (x, y): (f32, f32)) -> Option<(usize, f32)> {
+    /// Verilen yerden (ilk görüntünün ölçüsüyle) en çok `far` uzaktaki remnantlar ve uzaklıkları.
+    pub fn remnants_near(&self, (x, y): (f32, f32), far: f32) -> Vec<(usize, f32)> {
         let known = self.places.iter().enumerate().filter(|(_, p)| p.icon.kind == Kind::Remnant && p.seen > 1);
-        known.map(|(i, p)| (i, (p.icon.x - x).hypot(p.icon.y - y))).min_by(|a, b| a.1.total_cmp(&b.1))
+        known.map(|(i, p)| (i, (p.icon.x - x).hypot(p.icon.y - y))).filter(|n| n.1 <= far).collect()
     }
 
     pub fn keep_all(&mut self) {

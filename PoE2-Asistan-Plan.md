@@ -1,14 +1,14 @@
 # PoE2 Asistan: Proje Planı
 
 **Tarih:** 22 Aralık 2026 (güncelleme: 26 Aralık 2026)
-**Durum:** 1. aşama (0.1.0) ve 2. aşama (0.2.0) bitti. 3. aşama sürüyor. Son yayımlanan sürüm: 0.4.4 (26 Aralık 2026). Ayrıntı: [Nerede kaldık](#nerede-kaldık)
+**Durum:** 1. aşama (0.1.0) ve 2. aşama (0.2.0) bitti. 3. aşama sürüyor. Son yayımlanan sürüm: 0.4.5 (26 Aralık 2026). Ayrıntı: [Nerede kaldık](#nerede-kaldık)
 **Ad:** "PoE2 Asistan" geçici isim.
 
 ## Nerede kaldık
 
 **Sırada**
-1. 0.4.4 yayımlandı (26 Aralık 2026). Program içinden güncelleme 0.3.0'dan 0.4.0'a geçişte çalıştı; pencerenin güncellemeden sonra kendiliğinden açılması 0.4.4'e geçişte görülecek. Eski adresi arayan 0.1.0 ve 0.2.0 kendiliğinden güncellenemez, yeni sürüm bir kez elle kurulur.
-2. 0.4.4'ün oyunda denenmesi (proje sahibi): önerileri birlikte uygulama, "Pazarda ara", maliyet hesabı (sürerken Ctrl+D beklemeden çalışıyor mu, Lineage support fiyatı geliyor mu), Türkçe patch notları, üst çubuktaki tuş atama, "Karakterimi güncelle" (PoB2 açılıyor mu, kayıttan sonra karakter yenileniyor mu), pasif ağacından seçim, omen, waystone, tablet ve Atlas simgelerinde Ctrl+T. Kurulu program açıkken deneme sürümü açılmaz; önce o kapatılır
+1. 0.4.5 yayımlandı (26 Aralık 2026): rünü çok olan taş rotanın sonuna kalıyor, yan yana taşların panelleri karışmıyor, Ctrl+D önceki item'da takılı kalmıyor (proje sahibi düzeldiğini gördü; kesin sebep bulunamadı, tekrar ederse pencerede hata yazısı çıkar). Program içinden güncelleme 0.3.0'dan 0.4.0'a geçişte çalıştı; pencerenin güncellemeden sonra kendiliğinden açılması 0.4.4'e geçişte görülecek. Eski adresi arayan 0.1.0 ve 0.2.0 kendiliğinden güncellenemez, yeni sürüm bir kez elle kurulur.
+2. 0.4.5'in oyunda denenmesi (proje sahibi): önerileri birlikte uygulama, "Pazarda ara", maliyet hesabı (sürerken Ctrl+D beklemeden çalışıyor mu, Lineage support fiyatı geliyor mu), Türkçe patch notları, üst çubuktaki tuş atama, "Karakterimi güncelle" (PoB2 açılıyor mu, kayıttan sonra karakter yenileniyor mu), pasif ağacından seçim, omen, waystone, tablet ve Atlas simgelerinde Ctrl+T. Kurulu program açıkken deneme sürümü açılmaz; önce o kapatılır
 3. Expedition rotasının ve yeni Ctrl+T çevirilerinin oyunda denenmesi (proje sahibi; bakılacaklar bu dosyanın sonunda)
 4. 3. aşamanın kalanı: internetteki güncel build'leri toplayıp geliştirme (önce otomatik okumaya izin veren kaynaklar belirlenecek), en iyi 3 build'in karşılaştırılması, item'larda "şart / iyi olur / fark etmez" tablosu
 
@@ -301,7 +301,7 @@ Oyunda bakılacaklar (proje sahibi):
 7. Taşın panelini açınca haritada ✓ doğru taşın altında çıkıyor mu; panel çok yuvalıyken de sarı yuva doğru okunuyor mu?
 8. Uzaklık %92 iken patlayıcılar numaralara yetişiyor mu? Sürgü oynatılınca rota yenileniyor mu?
 
-**Rünler (`runes.rs`):** Taşın sarı çerçeveli yuvasındaki rün, zincirde sonra patlayanların canavarlarına da geçer; aynı rün iki kez sayılmaz. Panel açılınca ödül adından rün dizisi bulunur (`rune-recipes.json`, poe2db, 301 tarif), sarı yuva görüntüden okunur. Taş, karakterin haritadaki yerinden (ekranın ortası, üstten 700 piksel) bulunur. Rota önce en çok taşı alır; eşitse Opulent (3), Power (3) ve Time (2) geçiren taşları öne, çok dalgalıları sona koyar. Bu ağırlıklar ve rün için en çok 0,5 divine'lık ödülden vazgeçilmesi bizim seçimimizdir, ölçülmedi. Bond, Life ve tehlikeli rünler önerilmez. Bir ödül görüntüsündeki 11 satırın hepsi doğru okundu; taşın haritada bulunması oyunda denenmedi. Kaynaklar rünün hangi sırayla geçtiği dışında ayrıntılarda çelişiyor.
+**Rünler (`runes.rs`):** Taşın sarı çerçeveli yuvasındaki rün, zincirde sonra patlayanların canavarlarına da geçer; aynı rün iki kez sayılmaz. Panel açılınca ödül adından rün dizisi bulunur (`rune-recipes.json`, poe2db, 301 tarif), sarı yuva görüntüden okunur. Taş, karakterin haritadaki yerinden (ekranın ortası, üstten 700 piksel) bulunur. Rota önce en çok taşı alır; sonra artan patlayıcıları sıraya harcar: Opulent (3), Power (3) ve Time (2) geçiren taşlar öne, çok rünlü taşlar sona. Öteki rünlerin payı 0,5'tir (0.4.4'te yoktu; o yüzden iyi rün geçiren taş olmayınca 7 rünlü taş ilk patlıyordu). Yan yana iki taşta panel, ödülleri okunmuş taşa uymuyorsa ötekine yazılır (0.4.5). Bu ağırlıklar ve rün için en çok 0,5 divine'lık ödülden vazgeçilmesi bizim seçimimizdir, ölçülmedi. Bond, Life ve tehlikeli rünler önerilmez. Bir ödül görüntüsündeki 11 satırın hepsi doğru okundu; taşın haritada bulunması oyunda denenmedi. Kaynaklar rünün hangi sırayla geçtiği dışında ayrıntılarda çelişiyor.
 
 ### Denemeler ve terim kutuları (26 Aralık 2026, 0.4.4)
 

@@ -163,6 +163,9 @@ struct Plan {
 impl Plan {
     /// Paneli açılan taşı haritada bulur ve rünlerini ona yazar. Bildirim ve rotanın yenilenmesi gerekip gerekmediği döner.
     fn inspect(&mut self, seen: &Inspected, here: Option<(f32, f32)>) -> (Option<&'static str>, bool) {
+        if seen.stone.choices.is_empty() {
+            return (None, false);
+        }
         if self.panel != Some(seen.since) {
             (self.panel, self.beside, self.lost) = (Some(seen.since), None, false);
         }
@@ -171,7 +174,11 @@ impl Plan {
             let recent = self.trail.iter().filter(|(at, _)| *at <= seen.since && seen.since.duration_since(*at) <= BEFORE).map(|(_, p)| *p);
             let after = here.filter(|_| seen.closed.is_some_and(|c| c.elapsed() <= AFTER));
             let near = |places: &mut dyn Iterator<Item = (f32, f32)>| {
-                places.filter_map(|p| self.survey.nearest_remnant(p)).filter(|n| n.1 <= BESIDE).min_by(|a, b| a.1.total_cmp(&b.1)).map(|n| n.0)
+                let mut all: Vec<_> = places.flat_map(|p| self.survey.remnants_near(p, BESIDE)).collect();
+                all.sort_by(|a, b| a.1.total_cmp(&b.1));
+                // Yan yana iki taşta en yakını başka ödüllerle okunmuşsa panel ötekinindir.
+                let fits = |n: &&(usize, f32)| self.survey.places[n.0].stone.as_ref().is_none_or(|s| s.fits(&seen.stone));
+                all.iter().find(fits).or(all.first()).map(|n| n.0)
             };
             let found = near(&mut recent.into_iter()).or_else(|| near(&mut after.into_iter()));
             self.beside = found;
@@ -699,6 +706,18 @@ mod tests {
         seen = Inspected { since: now + Duration::from_secs(30), closed: Some(Instant::now()), stone: runes::Stone { choices: vec![choice("Öteki", "Cold")] } };
         assert_eq!(plan.inspect(&seen, None), (None, false));
         assert_eq!(plan.inspect(&seen, Some((610.0, 90.0))), (Some("routeStone"), false));
+        // Dibindeki okunmuş taşın ödülleri tutmuyorsa panel yanındaki okunmamış taşındır; aynı panel yeniden açılınca yeri değişmez.
+        let mut twins = Plan::default();
+        for _ in 0..2 {
+            assert!(twins.survey.update(&[icon(300.0), icon(340.0), icon(900.0)]));
+        }
+        for (n, (name, at)) in [("Bir", 305.0), ("İki", 315.0), ("Bir", 335.0)].into_iter().enumerate() {
+            let since = now + Duration::from_secs(n as u64 * 10);
+            twins.trail = vec![(since, (at, 100.0))];
+            twins.inspect(&Inspected { since, closed: None, stone: runes::Stone { choices: vec![choice(name, "Cold")] } }, None);
+        }
+        let names: Vec<_> = twins.survey.places.iter().map(|p| p.stone.as_ref().map(|s| s.choices[0].name.clone())).collect();
+        assert_eq!(names, [Some("Bir".into()), Some("İki".into()), None]);
         let settings = Settings { route_count: 30, ..Default::default() };
         plan.draw_route((0.0, 100.0), &settings);
         // Opulent geçiren taş en uzakta olsa da önce patlar; yolun üstündekiler sonra alınır.

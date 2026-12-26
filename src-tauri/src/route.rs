@@ -68,7 +68,7 @@ const MOST: usize = 18;
 const FINALISTS: usize = 10;
 
 /// Rünlerin sırası için bir patlayıcıdan ne kadar vazgeçileceği; her biriyle ayrı rota denenir, sığanların en iyisi kalır.
-const PULLS: [f32; 5] = [0.0, 0.01, 0.04, 0.15, 0.6];
+const PULLS: [f32; 5] = [0.0, 0.03, 0.2, 1.2, 8.0];
 
 /// Bir grubun patlayıcı konabilecek yerlerinden biri.
 struct Spot {
@@ -101,13 +101,18 @@ fn along(path: &[Point], mut far: f64) -> Point {
 }
 
 /// Geçirdiği rün, küme olarak.
-fn gift(worth: &Worth) -> u8 {
+fn gift(worth: &Worth) -> u64 {
     worth.gives.map_or(0, |g| 1 << g)
 }
 
-/// Kümedeki rünlerin toplam önemi; aynı rün iki kez sayılmaz.
-fn strength(gifts: u8) -> f64 {
-    (0..8).filter(|g| gifts >> g & 1 == 1).map(runes::weight).sum()
+/// Önce patlayanların sonrakilere kattığı: farklı rünlerin toplam önemi ve taşların payı (`share`).
+fn strength(gifts: u64, shares: f64) -> f64 {
+    (0..64).filter(|g| gifts >> g & 1 == 1).map(runes::weight).sum::<f64>() + shares
+}
+
+/// Rünü okunamayan taş da bir rün geçirir sayılır; ötekilerin payı yalnızca eşitliği bozar.
+fn share(worth: &Worth) -> f64 {
+    if worth.gives.is_some() { 0.1 } else { 0.5 }
 }
 
 fn length(path: &[Point]) -> f64 {
@@ -288,8 +293,11 @@ impl Planner<'_> {
         let hits = self.hits(points);
         let mut order: Vec<usize> = (0..hits.len()).filter(|i| hits[*i].is_some()).collect();
         order.sort_by_key(|i| hits[*i]);
-        let gives = |at: usize| order.iter().take_while(|j| hits[**j] < Some(at)).fold(0, |all, j| all | gift(&self.worth[*j]));
-        order.iter().map(|i| self.worth[*i].waves * strength(gives(hits[*i].unwrap_or(0)))).sum()
+        let given = |at: usize| {
+            let before = order.iter().take_while(|j| hits[**j] < Some(at));
+            strength(before.clone().fold(0, |all, j| all | gift(&self.worth[*j])), before.map(|j| share(&self.worth[*j])).sum())
+        };
+        order.iter().map(|i| self.worth[*i].waves * given(hits[*i].unwrap_or(0))).sum()
     }
 
     fn unwanted(&self, p: Point) -> bool {
@@ -376,13 +384,16 @@ impl Planner<'_> {
             let row = &least[set * n..][..n];
             row.iter().zip(&legs[to * n..][..n]).map(|(a, b)| a + b).enumerate().fold((f32::INFINITY, n), |m, (i, c)| if c < m.0 { (c, i) } else { m })
         };
-        // Her kümenin geçirdiği rünlerin önemi ve grupların dalgaları.
+        // Grupların dalgaları ve her kümenin sonrakilere kattığı.
         let worth = |g: usize| groups[near[g]].targets.iter().filter_map(|t| self.worth.get(*t));
         let waves: Vec<f32> = (0..near.len()).map(|g| worth(g).map(|w| w.waves).sum::<f64>() as f32).collect();
-        let gifts: Vec<u8> = (0..near.len()).map(|g| worth(g).fold(0, |all, w| all | gift(w))).collect();
-        let passes = gifts.iter().any(|g| *g > 0);
-        let strengths: Vec<f32> = if passes { (0..=255).map(|g: u16| if g < 8 { strength(g as u8) as f32 } else { 0.0 }).collect() } else { vec![0.0; 256] };
-        let given = |set: usize| strengths[(0..gifts.len()).filter(|g| set >> g & 1 == 1).fold(0, |all, g| all | gifts[g]) as usize];
+        let gifts: Vec<u64> = (0..near.len()).map(|g| worth(g).fold(0, |all, w| all | gift(w))).collect();
+        let shares: Vec<f64> = (0..near.len()).map(|g| worth(g).map(share).sum()).collect();
+        let passes = !self.worth.is_empty();
+        let given: Vec<f32> = (0..if passes { 1usize << near.len() } else { 0 }).map(|set| {
+            let all = (0..gifts.len()).filter(|g| set >> g & 1 == 1);
+            strength(all.clone().fold(0, |sum, g| sum | gifts[g]), all.map(|g| shares[g]).sum()) as f32
+        }).collect();
         let mut best: Option<(usize, f64, f64, Vec<usize>, Vec<Stop>)> = None;
         for pull in &PULLS[..if passes { PULLS.len() } else { 1 }] {
         let mut least = vec![f32::INFINITY; n << near.len()];
@@ -401,7 +412,7 @@ impl Planner<'_> {
                     let real = if rest == 0 { cost } else { spent[rest * n + before] + legs[to * n + before] };
                     if real < limit {
                         spent[set * n + to] = real;
-                        least[set * n + to] = cost - pull * waves[spot.group] * given(rest);
+                        least[set * n + to] = cost - pull * waves[spot.group] * given[rest];
                     }
                 }
             }
@@ -704,6 +715,39 @@ mod tests {
             assert!(length(&route.path[from..=at]) <= input.range + 1e-6, "{route:?}");
             from = at;
         }
+    }
+
+    #[test]
+    fn leaves_the_stone_with_the_most_runes_last() {
+        // En çok dalga detonatörün dibinde; iyi rün geçiren yok, rünlerden biri hiç okunamadı.
+        let targets = vec![((60.0, 0.0), true), ((-250.0, 0.0), true), ((-250.0, 200.0), true)];
+        let worth = vec![Worth { waves: 6.0, gives: Some(9) }, Worth { waves: 2.0, gives: Some(12) }, Worth { waves: 3.0, gives: None }];
+        let input = Input { targets, worth, count: 15, ..input() };
+        let route = input.solve();
+        check(&input, &route);
+        assert!(route.left_out.is_empty() && route.hits[0] > route.hits[1] && route.hits[0] > route.hits[2], "{route:?}");
+        // Patlayıcı yetmiyorsa bütün taşları almak önce gelir.
+        assert!(Input { count: 7, ..input }.solve().left_out.is_empty());
+    }
+
+    /// Oyundan bir harita: 7 rünlü taş (ilk hedef) detonatörün dibinde, eski sıra ona ilk uğruyordu.
+    #[test]
+    fn saves_the_big_stone_of_a_real_map() {
+        let stones = [(1351., 718., 6.), (1189., 657., 5.), (1189., 711., 3.), (1126., 495., 2.), (1090., 812., 4.), (882., 958., 2.), (992., 956., 2.)];
+        let flat = |x: f64, y: f64| (x, y / 0.8);
+        let input = Input {
+            start: flat(1287., 762.),
+            range: 164.0,
+            radius: 48.5,
+            count: 15,
+            targets: stones.map(|s| (flat(s.0, s.1), true)).to_vec(),
+            worth: stones.iter().enumerate().map(|(i, s)| Worth { waves: s.2, gives: Some(i + 3) }).collect(),
+            ..input()
+        };
+        let route = input.solve();
+        check(&input, &route);
+        println!("{:?} {:?}", route.hits, route.points.len());
+        assert!(route.left_out.is_empty() && (1..7).all(|i| route.hits[i] < route.hits[0]), "{route:?}");
     }
 
     #[test]

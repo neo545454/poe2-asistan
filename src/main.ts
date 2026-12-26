@@ -64,7 +64,9 @@ async function startPopup() {
   // Pencere içerik kadar uzar; en büyük boyu Rust tarafı oyunun yüksekliğine göre sınırlar.
   let fitted = 0;
   let area: Area | undefined;
+  let loading = false;
   const fit = () => {
+    if (loading) return;
     const last = content.lastElementChild;
     const end = last ? last.getBoundingClientRect().bottom + parseFloat(getComputedStyle(last).marginBottom) : 0;
     const height = Math.ceil(end + content.scrollTop - content.getBoundingClientRect().top + bar.offsetHeight + 14);
@@ -73,8 +75,20 @@ async function startPopup() {
   new MutationObserver(fit).observe(content, { childList: true, subtree: true });
 
   const show = async (popup: PopupContent) => {
-    const { text, screens, cursor } = popup;
-    mode = popup.mode;
+    // Yenisi çizilemezse önceki item ekranda kalmasın.
+    loading = true;
+    content.replaceChildren(h("p", { className: "message" }, "…"));
+    try {
+      await fill(popup);
+    } catch (error) {
+      redraw = () => content.replaceChildren(h("p", { className: "message" }, t("showFailed")), h("p", { className: "note text" }, `${error}\n\n${popup.text ?? ""}`));
+      redraw();
+    }
+    loading = false;
+    fit();
+  };
+  const fill = async ({ mode: next, text, screens, cursor }: PopupContent) => {
+    mode = next;
     drawBar();
     content.scrollTop = fitted = 0;
     area = undefined;
@@ -89,7 +103,6 @@ async function startPopup() {
           screens.length ? h("details", {}, h("summary", {}, t("readText")), h("p", { className: "note text" }, screens[0].map((l) => l.text).join("\n"))) : ""));
       redraw();
     }
-    fit();
   };
   window.addEventListener("keydown", (e) => e.key === "Escape" && api.closePopup());
   await listen<PopupContent>("popup", (e) => show(e.payload));

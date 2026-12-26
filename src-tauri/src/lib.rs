@@ -390,12 +390,22 @@ fn update_league(handle: &AppHandle, lines: &[league::Line]) {
     let _ = handle.emit("settings", changed);
 }
 
+/// Kopyalama nasıl biterse bitsin (hata dahil) bir sonraki tuşa izin verir.
+struct Copying(AppHandle);
+
+impl Drop for Copying {
+    fn drop(&mut self) {
+        self.0.state::<App>().copying.store(false, Ordering::SeqCst);
+    }
+}
+
 fn open_popup(handle: AppHandle, mode: &'static str) {
     let app = handle.state::<App>();
     // Tuş tekrarında oyuna ikinci kez kopyalama gönderilmez.
     if app.copying.swap(true, Ordering::SeqCst) {
         return;
     }
+    let _copying = Copying(handle.clone());
     // Açık pencere yeni kartın üstünde olabilir; ekran alınmadan önce kapanır.
     if popup_visible(&handle) {
         hide_popup(&handle);
@@ -458,7 +468,6 @@ fn open_popup(handle: AppHandle, mode: &'static str) {
             });
         }
     }
-    app.copying.store(false, Ordering::SeqCst);
 }
 
 fn popup_visible(handle: &AppHandle) -> bool {

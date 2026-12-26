@@ -20,6 +20,14 @@ const GIVE_UP: f64 = 0.5;
 /// Sonraki taşlara geçince kazancı artıran rünler ve önemleri. Tehlikeli olanlar ile hatalı olabileceği yazılanlar (Bond, Life) önerilmez.
 const GOOD: [(&str, f64); 3] = [("Opulent", 3.0), ("Power", 3.0), ("Time", 2.0)];
 
+/// Bütün rünler; `GOOD` olanlar kendi sırasıyla başta.
+static RUNES: LazyLock<Vec<&str>> = LazyLock::new(|| {
+    let mut all: Vec<&str> = RECIPES.iter().flat_map(|r| r.2.iter().map(String::as_str)).filter(|r| !GOOD.iter().any(|g| g.0 == *r)).collect();
+    all.sort_unstable();
+    all.dedup();
+    GOOD.iter().map(|g| g.0).chain(all).collect()
+});
+
 /// Taşta seçilebilecek bir ödül.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Choice {
@@ -42,12 +50,13 @@ pub struct Stone {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Worth {
     pub waves: f64,
-    /// `GOOD` içindeki sırası.
+    /// `RUNES` içindeki sırası.
     pub gives: Option<usize>,
 }
 
-pub fn weight(good: usize) -> f64 {
-    GOOD[good].1
+/// Geçen rünün önemi. Ötekilerin ne kazandırdığı bilinmiyor; küçük payları, çok dalgalı taşları sona bırakmaya yeter.
+pub fn weight(rune: usize) -> f64 {
+    GOOD.get(rune).map_or(0.5, |g| g.1)
 }
 
 impl Choice {
@@ -72,6 +81,12 @@ impl Stone {
         }
     }
 
+    /// Yeni açılan panel bu taşın olabilir mi: ödüllerin en az yarısı aynı rünle burada da var.
+    pub fn fits(&self, seen: &Stone) -> bool {
+        let known = |c: &&Choice| self.choices.iter().any(|o| o.name == c.name && o.amount == c.amount && o.gives == c.gives);
+        seen.choices.iter().filter(known).count() * 2 >= seen.choices.len()
+    }
+
     /// Yalnızca kendi ödülüne bakılınca en iyisi: en pahalı, fiyat bilinmiyorsa en uzun.
     fn richest(&self) -> Option<&Choice> {
         self.choices.iter().max_by(|a, b| a.worth().total_cmp(&b.worth()).then(a.size.cmp(&b.size)))
@@ -91,7 +106,8 @@ impl Stone {
 
     pub fn worth(&self) -> Worth {
         let size = self.richest().map_or(0, |c| c.size);
-        Worth { waves: size.saturating_sub(1) as f64, gives: self.giver().and_then(Choice::good) }
+        let rune = self.giver().or_else(|| self.richest()).and_then(|c| c.gives.as_deref());
+        Worth { waves: size.saturating_sub(1) as f64, gives: rune.and_then(|r| RUNES.iter().position(|x| *x == r)) }
     }
 }
 
@@ -147,7 +163,8 @@ mod tests {
         assert_eq!(stone.pick(|_| false).unwrap().name, "Pahalı");
         // Çok değerli ödül rün için harcanmaz.
         stone.add(vec![choice("Pahalı", 5, "Cold", 9.0), choice("Yeni", 2, "Bond", 0.0)]);
-        assert_eq!((stone.choices.len(), stone.worth().gives, &*stone.pick(|_| true).unwrap().name), (3, None, "Pahalı"));
+        assert_eq!((stone.choices.len(), stone.worth().gives.map(|g| RUNES[g]), &*stone.pick(|_| true).unwrap().name), (3, Some("Cold"), "Pahalı"));
+        assert!(RUNES.len() <= 64 && RUNES[0] == "Opulent");
     }
 
     #[test]
