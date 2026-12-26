@@ -1,15 +1,16 @@
 # PoE2 Asistan: Proje Planı
 
 **Tarih:** 22 Aralık 2026 (güncelleme: 26 Aralık 2026)
-**Durum:** 1. aşama (0.1.0) ve 2. aşama (0.2.0) bitti. 3. aşama sürüyor. Son yayımlanan sürüm: 0.4.3 (26 Aralık 2026). Ayrıntı: [Nerede kaldık](#nerede-kaldık)
+**Durum:** 1. aşama (0.1.0) ve 2. aşama (0.2.0) bitti. 3. aşama sürüyor. Son yayımlanan sürüm: 0.4.4 (26 Aralık 2026). Ayrıntı: [Nerede kaldık](#nerede-kaldık)
 **Ad:** "PoE2 Asistan" geçici isim.
 
 ## Nerede kaldık
 
 **Sırada**
-1. 0.4.3 yayımlandı (26 Aralık 2026). Program içinden güncelleme 0.3.0'dan 0.4.0'a geçişte çalıştı; pencerenin güncellemeden sonra kendiliğinden açılması 0.4.3'e geçişte görülecek. Eski adresi arayan 0.1.0 ve 0.2.0 kendiliğinden güncellenemez, yeni sürüm bir kez elle kurulur.
-2. 0.4.3'ün oyunda denenmesi (proje sahibi): önerileri birlikte uygulama, "Pazarda ara", maliyet hesabı (sürerken Ctrl+D beklemeden çalışıyor mu, Lineage support fiyatı geliyor mu), Türkçe patch notları, üst çubuktaki tuş atama, "Karakterimi güncelle" (PoB2 açılıyor mu, kayıttan sonra karakter yenileniyor mu), pasif ağacından seçim, omen, waystone, tablet ve Atlas simgelerinde Ctrl+T. Kurulu program açıkken deneme sürümü açılmaz; önce o kapatılır
-3. 3. aşamanın kalanı: internetteki güncel build'leri toplayıp geliştirme (önce otomatik okumaya izin veren kaynaklar belirlenecek), en iyi 3 build'in karşılaştırılması, item'larda "şart / iyi olur / fark etmez" tablosu
+1. 0.4.4 yayımlandı (26 Aralık 2026). Program içinden güncelleme 0.3.0'dan 0.4.0'a geçişte çalıştı; pencerenin güncellemeden sonra kendiliğinden açılması 0.4.4'e geçişte görülecek. Eski adresi arayan 0.1.0 ve 0.2.0 kendiliğinden güncellenemez, yeni sürüm bir kez elle kurulur.
+2. 0.4.4'ün oyunda denenmesi (proje sahibi): önerileri birlikte uygulama, "Pazarda ara", maliyet hesabı (sürerken Ctrl+D beklemeden çalışıyor mu, Lineage support fiyatı geliyor mu), Türkçe patch notları, üst çubuktaki tuş atama, "Karakterimi güncelle" (PoB2 açılıyor mu, kayıttan sonra karakter yenileniyor mu), pasif ağacından seçim, omen, waystone, tablet ve Atlas simgelerinde Ctrl+T. Kurulu program açıkken deneme sürümü açılmaz; önce o kapatılır
+3. Expedition rotasının ve yeni Ctrl+T çevirilerinin oyunda denenmesi (proje sahibi; bakılacaklar bu dosyanın sonunda)
+4. 3. aşamanın kalanı: internetteki güncel build'leri toplayıp geliştirme (önce otomatik okumaya izin veren kaynaklar belirlenecek), en iyi 3 build'in karşılaştırılması, item'larda "şart / iyi olur / fark etmez" tablosu
 
 **3. aşama** (sürüyor)
 - [x] "En çok ne kazandırır?": yeni puanın yeri, pasif değişimi, support değişimi ve item özellikleri. Hedef: dengeli, hasar, dayanıklılık. Her öneri motorda baştan hesaplanır; direnci, niteliği, ruhu veya manası yetmeyen pasif ve support değişiklikleri elenir.
@@ -41,7 +42,7 @@
 **Yazıldı, oyunda henüz doğrulanmadı**
 - Önerileri birlikte uygulama, "Pazarda ara" ve maliyet hesabı. Geliştirme sırasında gerçek motor ve gerçek trade sitesiyle denendi: 5 yuvanın fiyatı bulundu. Bütçe önerisi yalnızca sahte ilanlarla denendi.
 - "Karakterimi güncelle": arayüzü gerçek motor ve taklit kayıtla, PoB2'nin kurulu olduğu yerin bulunması proje sahibinin bilgisayarında denendi. PoB2'nin açılması ve öne gelmesi denenmedi.
-- Ctrl+T'nin genişletilmesi (26 Aralık 2026, 0.4.3): ekran iki boyda okunur, Atlas ağacı (184 farklı düğüm) ve gem olmayan yetenekler (yükseliş, item; 316 açıklama) eklendi, tanınmayan kartta farenin yakınındaki satırlar çevrilir. Projectile Damage pasifi ve Cadigan's Masterwork, proje sahibinin görüntülerinde tanındı. Kalan: Alt ile açılan terim açıklamaları.
+- Ctrl+T'nin genişletilmesi (26 Aralık 2026, 0.4.3): ekran iki boyda okunur, Atlas ağacı (184 farklı düğüm) ve gem olmayan yetenekler (yükseliş, item; 316 açıklama) eklendi, tanınmayan kartta farenin yakınındaki satırlar çevrilir. Projectile Damage pasifi ve Cadigan's Masterwork, proje sahibinin görüntülerinde tanındı. Alt ile açılan terim açıklamaları ve denemeler 0.4.4 ile eklendi (dosyanın sonuna bak).
 - Omen, para birimi, waystone, tablet ve Atlas simgelerinde Ctrl+T. Mirage of Riches kartı, proje sahibinin ekran görüntüsünde programın okuyucusuyla tanındı.
 - Kısa açıklamalarda çıkan gereksiz kaydırma çubuğunun gitmesi
 - Pencerenin oyunun kartına bitişik açılması
@@ -166,6 +167,7 @@ Oyunda bir şeyin üstüne gelip Ctrl+T'ye basınca açıklaması seçili dilde 
 | Skill panelindeki gem'ler | Evet | Metin kopyalanamazsa kart ekrandan bir kez okunur, bilinen gem'lerle eşleştirilir | 1 |
 | Pasif ağacı | Evet | Oyun metin kopyalatmaz; kart ekrandan bir kez okunur, bilinen pasiflerle eşleştirilir | 2 |
 | Atlas'taki harita simgeleri | Evet | Kart ekrandan bir kez okunur, bilinen simgelerle eşleştirilir | 3 |
+| Sekhemas ve Trial of Chaos kartları, Alt ile açılan terim kutuları | Evet | Kart ekrandan bir kez okunur, bilinen adlar ve cümlelerle eşleştirilir | 3 |
 | Görev, NPC diyaloğu, buff ikonları | Kısmen | Ekrandan okuma, hata payı daha yüksek | İsteğe bağlı, sonra |
 
 - Item, gem, skill ve pasif çevirileri programla birlikte gelir, internetsiz çalışır.
@@ -282,3 +284,25 @@ Her aşama sonunda çalışan bir sürüm teslim edilir. Sonraki aşamaya onayla
 - PoE2 Wiki, CC BY-NC-SA (patch notları; omen ve para birimi açıklamalarının denetimi): https://www.poe2wiki.net
 - poe2db (Atlas simgelerinin adları ve İngilizce açıklamaları): https://poe2db.tw/us/Waystones
 - GGG geliştirici dokümanı: https://www.pathofexile.com/developer/docs
+
+### Expedition rotası (26 Aralık 2026, 0.4.4)
+
+Expedition sekmesinden başlatılır. Tab haritasındaki işaretler ekran görüntüsünden tanınır (`mapicons.rs`), oyuncu yürüdükçe parçalar birleştirilir. Bulunan her işaretin çevresi görülünce "Harita okundu" yazar. Bütün remnant'lar rotaya girer; kullanıcı yalnızca istemediklerini F5 ile çıkarır, detonatörün üstünde F6 ile rotayı çizdirir; detonatör haritada bir kez gösterilir, F7 yerini değiştirir. Uzaklık oyunda ölçüldü, ama proje sahibi rotayı biraz uzun buldu: varsayılan, ölçülenin %92'si, sekmedeki sürgüyle değişir (ölçülen: uzaklık 149, patlama yarıçapı 48,5 piksel; koda gömülü, yalnızca tablet/Logbook artışı yazılır). Patlayıcı sayısı ekrandaki kutudan okunur ve haritada görülen en büyük sayı kullanılır (`route.rs`, `expedition.rs`). İstenmeyen remnant'lardan kaçılır. Tuşlar yalnızca harita okunurken çalışır; oyuna tuş gönderilmez. Duvarları gösteren mor çizgiler de okunur (`walls.rs`); mesafeler duvarın etrafından dolaşan yol boyunca ölçülür ve yol öyle çizilir. Patlamanın duvarın arkasına geçip geçmediği oyunda doğrulanmadı; geçtiği varsayılıyor.
+
+Oyunda denenmesi bekleniyor. Tahmin olanlar: mavi X işaretlerinin ne olduğu (sandık gibi sayılıyor), 1440 dışındaki ekran yükseklikleri. Uzaklık artışı yalnızca tablet ve Logbook'tan gelir; Atlas ağacında ve remnant'larda yoktur.
+
+Oyunda bakılacaklar (proje sahibi):
+1. Yürürken çizim haritayla birlikte kayıyor mu, takılıyor mu?
+2. Rota duvarın içinden geçiyor mu; açık bir geçidi kapalı sanıp boşuna uzatıyor mu?
+3. Her numaraya sırayla patlayıcı konabiliyor mu (menzil yetiyor mu)?
+4. Patlama ince bir duvarın arkasındaki remnant'ı alıyor mu?
+5. Patlayıcı sayısı doğru okunuyor mu?
+6. F5, F6, F7 ve F8 beklenen işi yapıyor mu; ayar değişince rota yenileniyor mu?
+7. Taşın panelini açınca haritada ✓ doğru taşın altında çıkıyor mu; panel çok yuvalıyken de sarı yuva doğru okunuyor mu?
+8. Uzaklık %92 iken patlayıcılar numaralara yetişiyor mu? Sürgü oynatılınca rota yenileniyor mu?
+
+**Rünler (`runes.rs`):** Taşın sarı çerçeveli yuvasındaki rün, zincirde sonra patlayanların canavarlarına da geçer; aynı rün iki kez sayılmaz. Panel açılınca ödül adından rün dizisi bulunur (`rune-recipes.json`, poe2db, 301 tarif), sarı yuva görüntüden okunur. Taş, karakterin haritadaki yerinden (ekranın ortası, üstten 700 piksel) bulunur. Rota önce en çok taşı alır; eşitse Opulent (3), Power (3) ve Time (2) geçiren taşları öne, çok dalgalıları sona koyar. Bu ağırlıklar ve rün için en çok 0,5 divine'lık ödülden vazgeçilmesi bizim seçimimizdir, ölçülmedi. Bond, Life ve tehlikeli rünler önerilmez. Bir ödül görüntüsündeki 11 satırın hepsi doğru okundu; taşın haritada bulunması oyunda denenmedi. Kaynaklar rünün hangi sırayla geçtiği dışında ayrıntılarda çelişiyor.
+
+### Denemeler ve terim kutuları (26 Aralık 2026, 0.4.4)
+
+Ctrl+T artık Sekhemas oda kartlarını, Boon, Affliction ve Trial of Chaos özelliklerini (`trials-tr.json`: 216 kayıt, 550 cümle) ve Alt ile açılan terim kutularını (`terms-tr.json`: 904 terim, 1716 paragraf) çevirir. Kutular `keywords.ts` içinde adından ve açıklamasından tanınır, asıl kartın altına eklenir. Escape Trial oda kartı gerçek ekran görüntüsüyle denendi, üç satırı da çevrildi. Terim kutuları yalnızca taklit ekranla denendi; gerçek bir Alt görüntüsü bekleniyor. Item'larda metin oyundan kopyalanır, altına eklenecek terim kutuları ekrandan okunur. Açıklama tuşu Alt basılıyken de çalışır (Ctrl+Alt+T).

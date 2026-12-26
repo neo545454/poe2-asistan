@@ -15,11 +15,38 @@ export interface Settings {
   popup_size: number;
   /** Kalguuran Expedition ödüllerinin fiyatları panelin yanına yazılsın mı? */
   reward_prices: boolean;
+  /** Expedition rotasının tuşları */
+  mark_hotkey: string;
+  route_hotkey: string;
+  detonator_hotkey: string;
+  reset_hotkey: string;
+  /** Tablet ya da Logbook'tan gelen yüzde uzaklık artışı */
+  route_bonus: number;
+  /** Patlayıcı uzaklığı, oyunda ölçülenin yüzdesi */
+  route_reach: number;
+  /** Tablet ya da Logbook'tan gelen yüzde patlama yarıçapı artışı */
+  route_radius_bonus: number;
+  /** Ekrandan okunamazsa kullanılacak patlayıcı sayısı */
+  route_count: number;
 }
 export interface PopupContent { mode: "price" | "translate"; text: string | null; screens: ScreenLine[][]; cursor: [x: number, y: number] }
-/** `amount` okunamadıysa null olur ve değer tek tanesinindir. Fiyat bilinmiyorsa `exalted` null olur; `pending`: skill fiyatı aranıyor. */
-export interface RewardRow { y: number; amount: number | null; exalted: number | null; divine: number | null; thin: boolean; pending: boolean }
+/** `amount` okunamadıysa null olur ve değer tek tanesinindir. Fiyat bilinmiyorsa `exalted` null olur; `pending`: skill fiyatının arama sırası, 0 şu an aranıyor. */
+export interface RewardRow { y: number; amount: number | null; exalted: number | null; divine: number | null; thin: boolean; pending: number | null }
 export interface RewardPrices { rows: RewardRow[]; font: number; left: boolean }
+/** Expedition rotası; yerlere "route-move" ile gelen kayma eklenince ekran pikseli çıkar. `skipped`: istenmeyen; `risky`: istenmeyen bir remnant'ı da patlatan patlayıcıların sırası */
+export interface RouteDrawing {
+  scale: number;
+  /** `read`: rünleri okundu; `pick`: seçilecek ödül ve sonraki taşlara geçireceği rün */
+  marks: Array<{ x: number; y: number; out: boolean; skipped: boolean; read: boolean; pick: [reward: string, rune: string | null] | null }>;
+  start: [number, number] | null;
+  route: Array<[number, number]>;
+  /** Detonatörden son patlayıcıya, duvarların etrafından dolaşan çizgi */
+  path: Array<[number, number]>;
+  risky: number[];
+  note: { id: number; key: string; vars: Record<string, string | number> | null } | null;
+}
+/** Expedition sekmesindeki durum. `route`: rotadaki patlayıcı sayısı, rota yoksa 0. `count`: ekranda okunan patlayıcı sayısı, okunmadıysa 0 */
+export interface SurveyStatus { active: boolean; visible: boolean; percent: number; remnants: number; flags: number; chests: number; skipped: number; stones: number; route: number; count: number }
 export type TradeError =
   | { kind: "rate_limit"; seconds: number }
   | { kind: "network" | "site"; message: string };
@@ -129,6 +156,9 @@ export interface BuildError { code: string; message?: string }
 export const api = {
   settings: () => invoke<Settings>("get_settings"),
   save: (settings: Settings) => invoke<void>("save_settings", { settings }),
+  survey: (start: boolean) => invoke<void>("survey", { start }),
+  resetRoute: () => invoke<void>("reset_route"),
+  surveyStatus: () => invoke<SurveyStatus>("survey_status"),
   leagues: () => invoke<{ result: Array<{ id: string; realm: string }> }>("get_leagues"),
   search: (league: string, body: unknown) => invoke<SearchResult>("trade_search", { league, body }),
   exchange: (league: string, body: unknown) => invoke<ExchangeResult>("trade_exchange", { league, body }),

@@ -1,5 +1,6 @@
 import { type Card, type Row, cardFromText } from "../core/card";
-import { gemNames, gemTexts, mapContents, passives } from "../core/data";
+import { gemNames, gemTexts, mapContents, passives, terms } from "../core/data";
+import { termsFromScreen, withTerms, withoutTerms } from "../core/keywords";
 import { mapFromScreen, passiveFromScreen } from "../core/passive";
 import { type ScreenLine, cardFromScreen, linesNearCursor } from "../core/screen";
 import { language, t } from "../i18n";
@@ -8,15 +9,20 @@ import { inLanguage } from "./language";
 
 /** Metin oyundan alınamadıysa ekrandan okunan satırlar kullanılır. Tanınan bir şey yoksa undefined döner. */
 export function readCard(text: string | null, screens: ScreenLine[][], cursor: [x: number, y: number]): Card | undefined {
-  if (text) return cardFromText(text, gemNames);
-  const first = (find: (screen: ScreenLine[]) => Card | undefined) => {
+  const all = screens.map((s) => termsFromScreen(s, terms));
+  const found = all.reduce((most, t) => (t.length > most.length ? t : most), []);
+  if (text) return withTerms(cardFromText(text, gemNames), found);
+  const rests = screens.map((s, i) => withoutTerms(s, all[i]));
+  const first = (screens: ScreenLine[][], find: (screen: ScreenLine[]) => Card | undefined) => {
     for (const screen of screens) {
       const card = find(screen);
       if (card) return card;
     }
   };
-  return first((s) => passiveFromScreen(s, passives) ?? mapFromScreen(s, mapContents) ?? cardFromScreen(s, gemNames, gemTexts))
-    ?? first((s) => linesNearCursor(s, cursor));
+  const card = first(screens, (s) => passiveFromScreen(s, passives) ?? mapFromScreen(s, mapContents))
+    ?? first(rests, (s) => cardFromScreen(s, gemNames, gemTexts))
+    ?? first(rests, (s) => linesNearCursor(s, cursor));
+  return withTerms(card, found);
 }
 
 export function showCard(root: HTMLElement, card: Card) {

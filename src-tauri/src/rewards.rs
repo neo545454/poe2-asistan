@@ -4,6 +4,7 @@
 use crate::{
     game::Rect,
     league::{self, Line, Shot},
+    runes::{Choice, RECIPES},
     trade::{Trade, TradeError},
 };
 use serde::{Deserialize, Serialize};
@@ -29,6 +30,10 @@ const TOO_OLD: u64 = 24 * 60 * 60;
 const SKILL_REFRESH: u64 = 3 * 60 * 60;
 /// Bu kadar ilan yoksa skill fiyatı kesin sayılmaz.
 const FEW_OFFERS: usize = 5;
+/// Sitenin hata verdiği skill bu kadar saniye yeniden aranmaz; sıradakileri bekletmesin.
+const SKILL_RETRY: u64 = 10 * 60;
+/// Trade sitesi bu adları yalnızca kendi yazımıyla tanır.
+const TRADE_NAMES: [&str; 2] = ["Fragments Of The Past", "Cull The Weak"];
 
 /// Bütün gem adları; ekrandan hatalı okunan ad aramadan önce bunlarla düzeltilir.
 static GEMS: LazyLock<Vec<String>> = LazyLock::new(|| {
@@ -60,6 +65,15 @@ pub struct Prices {
     items: HashMap<String, Price>,
     /// Gem'lerin trade sitesindeki fiyatı ("Hollow Shell 20"; support ve seviyesi yazmayanlarda yalnızca ad). İlan yoksa değer 0'dır.
     skills: HashMap<String, Price>,
+    /// Sitenin hata verdiği skill'ler ve denendikleri an.
+    #[serde(skip)]
+    failed: HashMap<String, u64>,
+    /// Panelde görülüp fiyatı henüz bilinmeyenler; panel kapansa da aranırlar.
+    #[serde(skip)]
+    waiting: Vec<Skill>,
+    /// Şu an aranan skill.
+    #[serde(skip)]
+    searching: Option<Skill>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -73,7 +87,8 @@ pub struct Row {
     divine: Option<f64>,
     thin: bool,
     /// Skill fiyatı henüz aranmadı.
-    pending: bool,
+    /// Fiyatı bekleniyorsa sırası; 0 şu an aranıyor.
+    pending: Option<usize>,
 }
 
 pub fn now() -> u64 {
@@ -111,12 +126,50 @@ impl Prices {
         let _ = serde_json::to_vec(self).map(|bytes| fs::write(path, bytes));
     }
 
-    /// Ekrandaki skill'lerden fiyatı bilinmeyen ya da eskiyen ilki.
+    /// Paneldeki, fiyatı hiç bilinmeyen skill'leri sıraya koyar; panelde olanlar öne geçer.
+    pub fn queue(&mut self, found: &[Found]) {
+        let mut waiting: Vec<Skill> = Vec::new();
+        for skill in found.iter().filter_map(Found::skill).chain(std::mem::take(&mut self.waiting)) {
+            if !waiting.contains(&skill) {
+                waiting.push(skill);
+            }
+        }
+        waiting.truncate(60);
+        self.waiting = waiting;
+    }
+
+    fn is_unknown(&self, skill: &Skill, now: u64) -> bool {
+        let key = skill.key();
+        !self.has_failed(&key, now) && self.skills.get(&key).is_none_or(|p| now.saturating_sub(p.at) >= TOO_OLD)
+    }
+
+    /// Sıradaki arama: önce fiyatı hiç bilinmeyenler, sonra ekranda olup fiyatı eskiyenler.
     pub fn next_skill(&self, found: &[Found], now: u64) -> Option<Skill> {
         if self.exalted <= 0.0 {
             return None;
         }
-        found.iter().filter_map(Found::skill).find(|skill| self.skills.get(&skill.key()).is_none_or(|p| now.saturating_sub(p.at) >= SKILL_REFRESH))
+        let stale = |skill: &Skill| {
+            let key = skill.key();
+            !self.has_failed(&key, now) && self.skills.get(&key).is_none_or(|p| now.saturating_sub(p.at) >= SKILL_REFRESH)
+        };
+        let visible = || found.iter().filter_map(Found::skill);
+        visible().chain(self.waiting.iter().cloned()).find(|s| self.is_unknown(s, now)).or_else(|| visible().find(stale))
+    }
+
+    pub fn is_for(&self, league: &str) -> bool {
+        self.league == league
+    }
+
+    pub fn search(&mut self, skill: Option<&Skill>) {
+        self.searching = skill.cloned();
+    }
+
+    pub fn fail_skill(&mut self, skill: &Skill, now: u64) {
+        self.failed.insert(skill.key(), now);
+    }
+
+    fn has_failed(&self, key: &str, now: u64) -> bool {
+        self.failed.get(key).is_some_and(|at| now.saturating_sub(*at) < SKILL_RETRY)
     }
 
     /// Bulunan ilanların ortancası saklanır.
@@ -166,6 +219,14 @@ impl Prices {
         if self.items.is_empty() {
             return None;
         }
+        // Aranan 0, ondan sonrakiler sırasıyla 1, 2, 3…
+        let mut line: Vec<Skill> = self.searching.iter().cloned().collect();
+        for skill in found.iter().filter_map(Found::skill) {
+            if self.is_unknown(&skill, now) && !line.contains(&skill) {
+                line.push(skill);
+            }
+        }
+        let first = self.searching.is_none() as usize;
         let rows = found
             .iter()
             .filter_map(|row| {
@@ -175,7 +236,7 @@ impl Prices {
                     None if !matches!(row.kind, Kind::Item | Kind::Bare) => None,
                     None => self.find(&row.name, now),
                 };
-                let pending = skill.is_some() && price.is_none();
+                let pending = skill.filter(|_| price.is_none()).and_then(|skill| line.iter().position(|s| *s == skill)).map(|i| i + first);
                 let price = price.filter(|p| p.divine > 0.0);
                 if row.kind == Kind::Bare && price.is_none() {
                     return None;
@@ -241,12 +302,16 @@ impl Skill {
     }
 }
 
+fn trade_name(name: &str) -> &str {
+    TRADE_NAMES.into_iter().find(|known| known.eq_ignore_ascii_case(name)).unwrap_or(name)
+}
+
 /// Gem'in (seviyesi biliniyorsa o seviyedeki) en ucuz ilanlarının fiyatları. Bir arama ve bir ilan isteği gönderir.
 pub async fn offers(trade: &Trade, league: &str, skill: &Skill) -> Result<Vec<(f64, String)>, TradeError> {
     let mut body = json!({
         "query": {
             "status": { "option": "securable" },
-            "type": skill.name,
+            "type": trade_name(&skill.name),
             "stats": [{ "type": "and", "filters": [] }],
         },
         "sort": { "price": "asc" },
@@ -299,6 +364,28 @@ impl Found {
         };
         Some(Skill { name: closest(&self.name, GEMS.iter())?.clone(), level })
     }
+}
+
+/// Paneldeki ödüllerin rünleri. `slot`: sarı çerçeveli yuva. Listede olmayan ödül atlanır.
+pub fn choices(found: &[Found], prices: &Prices, slot: usize, now: u64) -> Vec<Choice> {
+    let rows = prices.price(found, now).unwrap_or_default();
+    let choice = |row: &Found| {
+        let name = match row.kind {
+            Kind::Skill(level) => format!("{} (Level {level})", row.name),
+            _ => row.name.clone(),
+        };
+        let same = RECIPES.iter().filter(|r| row.amount.is_none_or(|n| n == r.1)).map(|r| &r.0);
+        let name = closest(&name, same.collect::<std::collections::BTreeSet<_>>().into_iter())?;
+        let mut recipes = RECIPES.iter().filter(|r| r.0 == *name && row.amount.is_none_or(|n| n == r.1));
+        let (name, amount, runes) = recipes.next()?;
+        // Sayısı okunamayan ödülün hangisi olduğu belli değilse tahmin edilmez.
+        if recipes.next().is_some() {
+            return None;
+        }
+        let divine = rows.iter().find(|r| r.y == row.y).and_then(|r| r.divine);
+        Some(Choice { name: name.clone(), amount: *amount, size: runes.len(), gives: runes.get(slot).cloned(), divine })
+    };
+    found.iter().filter_map(choice).collect()
 }
 
 /// Okunan yazıya en yakın bilinen ad. Uzaksa veya iki ad aynı yakınlıktaysa boş; tahmin edilmez.
@@ -560,7 +647,7 @@ mod tests {
         let row = |name: &str, level| Found { y: 5, amount: Some(1), name: name.into(), kind: Kind::Skill(level) };
         let found = [row("Hollow Shel1", 20), row("Not A Gem Name", 20), row("Rain of Blades", 0)];
         let mut p = Prices { chaos: 25.0, ..prices() };
-        assert_eq!(p.price(&found, 1000).unwrap().iter().map(|r| r.pending).collect::<Vec<_>>(), [true, false, false]);
+        assert_eq!(p.price(&found, 1000).unwrap().iter().map(|r| r.pending.is_some()).collect::<Vec<_>>(), [true, false, false]);
         let skill = p.next_skill(&found, 1000).unwrap();
         assert_eq!(skill, Skill { name: "Hollow Shell".into(), level: Some(20) });
         let offers = [(3.0, "exalted"), (1.0, "chaos"), (0.02, "divine"), (1.0, "mirror")].map(|(n, c)| (n, c.to_string()));
@@ -568,14 +655,48 @@ mod tests {
         assert!(p.skills.is_empty());
         p.add_skill("", &skill, &offers, 1000, &path);
         let priced = &p.price(&found, 1000).unwrap()[0];
-        assert!((priced.divine.unwrap() - 0.02).abs() < 1e-9 && priced.thin && !priced.pending);
+        assert!((priced.divine.unwrap() - 0.02).abs() < 1e-9 && priced.thin && priced.pending.is_none());
         assert!(p.next_skill(&found, 1000).is_none());
         assert!(p.next_skill(&found, 1000 + SKILL_REFRESH).is_some());
         assert_eq!(Prices::load(&path).skills, p.skills);
         // İlan yoksa fiyat uydurulmaz, hemen yeniden de aranmaz.
         p.add_skill("", &skill, &[], 2000, &path);
         let priced = &p.price(&found, 2000).unwrap()[0];
-        assert!(priced.divine.is_none() && !priced.pending && p.next_skill(&found, 2000).is_none());
+        assert!(priced.divine.is_none() && priced.pending.is_none() && p.next_skill(&found, 2000).is_none());
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn a_failed_skill_does_not_hold_up_the_rest() {
+        let row = |name: &str| Found { y: 5, amount: Some(1), name: name.into(), kind: Kind::Skill(20) };
+        let found = [row("Fragments Of The Past"), row("Eternal March")];
+        let mut p = prices();
+        let first = p.next_skill(&found, 1000).unwrap();
+        assert_eq!(trade_name(&first.name), "Fragments Of The Past");
+        p.fail_skill(&first, 1000);
+        assert_eq!(p.next_skill(&found, 1000).unwrap().name, "Eternal March");
+        assert_eq!(p.price(&found, 1000).unwrap().iter().map(|r| r.pending).collect::<Vec<_>>(), [None, Some(1)]);
+        assert_eq!(p.next_skill(&found, 1000 + SKILL_RETRY).unwrap(), first);
+    }
+
+    #[test]
+    fn unknown_prices_come_first_and_survive_closing_the_panel() {
+        let path = std::env::temp_dir().join(format!("poe2-asistan-sira-{}.json", std::process::id()));
+        let row = |name: &str| Found { y: 5, amount: Some(1), name: name.into(), kind: Kind::Skill(20) };
+        let found = [row("Grim Pillars"), row("Eternal March"), row("Hollow Shell")];
+        let mut p = prices();
+        let old = p.next_skill(&found, 1000).unwrap();
+        p.add_skill("", &old, &[(3.0, "exalted".into())], 1000, &path);
+        // İlkinin fiyatı eskidi ama duruyor; hiç bilinmeyen ikisi ondan önce aranır.
+        let now = 1000 + SKILL_REFRESH;
+        p.queue(&found);
+        let next = p.next_skill(&found, now).unwrap();
+        assert_eq!(next.name, "Eternal March");
+        p.search(Some(&next));
+        assert_eq!(p.price(&found, now).unwrap().iter().map(|r| r.pending).collect::<Vec<_>>(), [None, Some(0), Some(1)]);
+        p.add_skill("", &next, &[], now, &path);
+        p.search(None);
+        assert_eq!(p.next_skill(&[], now).unwrap().name, "Hollow Shell");
         fs::remove_file(path).unwrap();
     }
 
@@ -593,7 +714,7 @@ mod tests {
             p.add_skill("", &skill, &offers, 1000, &path);
         }
         assert!(p.next_skill(&found, 1000).is_none());
-        assert_eq!(p.price(&found, 1000).unwrap().iter().map(|r| (r.pending, r.thin)).collect::<Vec<_>>(), [(false, false), (false, false), (false, true)]);
+        assert_eq!(p.price(&found, 1000).unwrap().iter().map(|r| (r.pending.is_some(), r.thin)).collect::<Vec<_>>(), [(false, false), (false, false), (false, true)]);
         fs::remove_file(path).unwrap();
     }
 
@@ -611,7 +732,7 @@ mod tests {
     fn live_skill() {
         let trade = Trade::new();
         assert!(trade.has_spare());
-        let skill = Skill { name: "Voltaic Barrier".into(), level: Some(20) };
+        let skill = Skill { name: "Fragments of the Past".into(), level: Some(20) };
         let offers = tauri::async_runtime::block_on(offers(&trade, "Conquerors of Wraeclast", &skill)).unwrap();
         println!("{offers:?} {}", trade.has_spare());
         assert!(!offers.is_empty());
@@ -700,5 +821,20 @@ mod tests {
         }
         println!("şerit: {x} {w}");
         assert!((x + w - panel.x - panel.w).abs() <= 8);
+    }
+
+    /// Kaydedilmiş panelin ödüllerini rünleriyle okur: SHOT (ham BGRA, 1440 yüksekliğindeki ekrandan), SHOT_SIZE
+    #[test]
+    #[ignore]
+    fn reads_the_runes_of_a_shot() {
+        let (w, h) = std::env::var("SHOT_SIZE").unwrap().split_once('x').map(|(w, h)| (w.parse().unwrap(), h.parse().unwrap())).unwrap();
+        let shot = Shot { w, h, bgra: fs::read(std::env::var("SHOT").unwrap()).unwrap() };
+        let at = find_panel(&shot, 1440).unwrap();
+        let area = crate::runes::panel_area(at, Rect { x: 0, y: 0, w, h: 1440 });
+        let slot = crate::runes::gold_slot(&crop(&shot, area), 1.0);
+        println!("sarı yuva {slot:?} alan {area:?} {at:?}");
+        for c in choices(&read(&crop(&shot, at)), &Prices::default(), slot.unwrap(), now()) {
+            println!("{c:?}");
+        }
     }
 }

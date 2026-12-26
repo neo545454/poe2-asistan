@@ -3,7 +3,7 @@ import { t } from "../i18n";
 import { h } from "./dom";
 
 export function rewardText(row: RewardRow, language: string): string {
-  if (row.pending) return t("rewardPending");
+  if (row.pending !== null) return row.pending === 0 ? t("rewardPending") : t("rewardQueued", { n: row.pending });
   if (row.exalted === null || row.divine === null) return t("rewardUnknown");
   const [value, unit] = row.divine >= 1 ? [row.divine, "div"] : [row.exalted, "ex"];
   const digits = value >= 100 ? 0 : value >= 0.1 ? 1 : 2;

@@ -1,3 +1,4 @@
+import type { Term } from "./keywords";
 import type { Passive } from "./passive";
 import type { GemName } from "./screen";
 import { addPatchLines } from "./patch-tr";
@@ -131,17 +132,22 @@ export let gemNames: GemName[] = [];
 export let passives: Passive[] = [];
 /** Atlas haritalarındaki simgelerin adları ve açıklamaları */
 export let mapContents: Array<[name: string, stats: string[]]> = [];
+/** Alt tuşuyla açılan terim kutuları */
+export let terms: Term[] = [];
 export let gemTexts: Array<[english: string, turkish: string]> = [];
 
 let describing: Promise<void> | undefined;
 /** Gem metinlerinin, unique ve pasif özelliklerinin Türkçesi */
 export function loadDescriptions(): Promise<void> {
-  return (describing ??= Promise.all([get("gems-tr"), get("gem-lines-tr"), get("unique-lines-tr"), get("gem-names"), get("passives"), get("passive-lines-tr"), get("patch-tr"), get("map-tr"), get("atlas-tr")]).then(([texts, lines, uniques, names, nodes, passiveLines, patchLines, maps, atlas]) => {
+  return (describing ??= Promise.all([get("gems-tr"), get("gem-lines-tr"), get("unique-lines-tr"), get("gem-names"), get("passives"), get("passive-lines-tr"), get("patch-tr"), get("map-tr"), get("atlas-tr"), get("terms-tr"), get("trials-tr")]).then(([texts, lines, uniques, names, nodes, passiveLines, patchLines, maps, atlas, keywords, trials]) => {
     addPatchLines(patchLines);
     addTemplates(maps.lines);
     addTemplates(atlas.lines);
+    addTemplates(trials.lines);
+    addDescriptions(keywords.lines);
+    terms = keywords.terms;
     mapContents = maps.contents;
-    passives = [...nodes, ...atlas.nodes];
+    passives = [...nodes, ...atlas.nodes, ...trials.nodes];
     addGemLines(passiveLines);
     gemNames = names;
     gemTexts = Object.entries(texts);

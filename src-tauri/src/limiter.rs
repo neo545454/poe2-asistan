@@ -57,10 +57,10 @@ impl Limiter {
         wait
     }
 
-    /// Hiçbir pencerenin yarısı dolmadıysa true. Kendiliğinden yapılan istekler kalan yarıyı kullanıcıya bırakır.
-    pub fn half_free(&self, now: Instant) -> bool {
+    /// Her pencerede hakkın en az beşte biri kullanıcıya kalacaksa true.
+    pub fn has_spare(&self, now: Instant) -> bool {
         let used = |rule: &Rule| self.hits.iter().filter(|hit| **hit + rule.window > now).count();
-        self.wait_time(now).is_zero() && self.rules.iter().all(|rule| (used(rule) + 1) * 2 <= rule.max)
+        self.wait_time(now).is_zero() && self.rules.iter().all(|rule| (used(rule) + 1) * 5 <= rule.max * 4)
     }
 
     /// Yer varsa isteği sayar; yoksa beklenmesi gereken süreyi döndürür.
@@ -134,17 +134,17 @@ mod tests {
     }
 
     #[test]
-    fn background_requests_leave_half_of_the_limit() {
+    fn background_requests_leave_a_share_of_the_limit() {
         let mut l = Limiter::new(&[(5, 10), (30, 300)]);
         let t = Instant::now();
-        for _ in 0..2 {
-            assert!(l.half_free(t));
+        for _ in 0..4 {
+            assert!(l.has_spare(t));
             l.try_acquire(t).unwrap();
         }
-        assert!(!l.half_free(t));
-        assert!(l.half_free(t + 10 * SEC));
+        assert!(!l.has_spare(t));
+        assert!(l.has_spare(t + 10 * SEC));
         l.block(60 * SEC, t);
-        assert!(!l.half_free(t + 10 * SEC));
+        assert!(!l.has_spare(t + 10 * SEC));
     }
 
     #[test]

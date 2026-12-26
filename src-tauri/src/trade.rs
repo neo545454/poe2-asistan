@@ -44,10 +44,10 @@ impl Trade {
         }
     }
 
-    /// Kendiliğinden arama yapılabilir mi? İstek hakkının en az yarısı kullanıcıya kalır.
+    /// Kendiliğinden arama yapılabilir mi? İstek hakkının en az beşte biri kullanıcıya kalır.
     pub fn has_spare(&self) -> bool {
         let now = Instant::now();
-        [&self.search, &self.fetch].iter().all(|limiter| limiter.lock().unwrap().half_free(now))
+        [&self.search, &self.fetch].iter().all(|limiter| limiter.lock().unwrap().has_spare(now))
     }
 
     pub async fn leagues(&self) -> Result<Value, TradeError> {

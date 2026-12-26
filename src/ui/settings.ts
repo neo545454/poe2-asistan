@@ -4,7 +4,8 @@ import { h } from "./dom";
 import { type HotkeyName, hotkeyButton } from "./hotkey";
 import { LANGUAGES } from "./language";
 
-export function showSettings(root: HTMLElement, settings: Settings) {
+/** Ayar satırları; Ayarlar ve Expedition sekmeleri kullanır. */
+export function settingFields(settings: Settings) {
   const status = h("p", { className: "message", role: "status" });
   const save = async (change: Partial<Settings>) => {
     try {
@@ -27,14 +28,37 @@ export function showSettings(root: HTMLElement, settings: Settings) {
 
   const hotkey = (key: HotkeyName) => hotkeyButton(settings, key, save, () => (status.textContent = t("hotkey_invalid")));
 
-  const percent = h("input", {
-    type: "number", min: "0", max: "90", value: String(settings.range_percent),
-    onchange: () => {
-      const value = Math.min(90, Math.max(0, Math.round(Number(percent.value) || 0)));
-      percent.value = String(value);
-      void save({ range_percent: value });
-    },
-  });
+  const number = (key: "range_percent" | "route_bonus" | "route_radius_bonus" | "route_count", min: number, max: number) => {
+    const node = h("input", {
+      type: "number", min: String(min), max: String(max), value: String(settings[key]),
+      onchange: () => {
+        const value = Math.min(max, Math.max(min, Math.round(Number(node.value) || 0)));
+        node.value = String(value);
+        void save({ [key]: value });
+      },
+    });
+    return node;
+  };
+
+  /** Sürgü; oynatırken kaydeder ki çizili rota hemen yenilensin. */
+  const slider = (key: "route_reach", min: number, max: number) => {
+    let timer: number | undefined;
+    const shown = h("output", {}, `%${settings[key]}`);
+    const node = h("input", {
+      type: "range", min: String(min), max: String(max), value: String(settings[key]),
+      oninput: () => {
+        shown.textContent = `%${node.value}`;
+        clearTimeout(timer);
+        timer = window.setTimeout(() => void save({ [key]: Number(node.value) }), 150);
+      },
+    });
+    return [node, new Text(" "), shown];
+  };
+  return { status, save, select, field, hotkey, number, slider };
+}
+
+export function showSettings(root: HTMLElement, settings: Settings) {
+  const { status, save, select, field, hotkey, number } = settingFields(settings);
 
   const updateText = h("span", {});
   const update = h("button", {
@@ -68,7 +92,7 @@ export function showSettings(root: HTMLElement, settings: Settings) {
       field(t("appHotkey"), hotkey("app_hotkey")),
       field(t("popupSize"), select(String(settings.popup_size), ["70", "80", "90", "100"].map((v) => [v, t(`size_${v}` as Key)]), (v) => save({ popup_size: Number(v) }))),
       field(t("rewardPrices"), select(settings.reward_prices ? "on" : "off", [["on", t("on")], ["off", t("off")]], (v) => save({ reward_prices: v === "on" }))),
-      field(t("range"), percent, new Text(" %")),
+      field(t("range"), number("range_percent", 0, 90), new Text(" %")),
       field(t("listing"), select(settings.listing_status,
         ["securable", "available", "online", "any"].map((v) => [v, t(`l_${v}` as Key)]), (v) => save({ listing_status: v }))),
       h("div", { className: "field" }, h("span", {}, t("update")), h("span", {}, updateText, " ", update))),

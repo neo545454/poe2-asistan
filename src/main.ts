@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { type Character, type PopupContent, type RewardPrices, type Settings, type Wanted, api } from "./api";
+import { type Character, type PopupContent, type RewardPrices, type RouteDrawing, type Settings, type SurveyStatus, type Wanted, api } from "./api";
 import type { Area } from "./core/card";
 import { loadData, loadDescriptions } from "./core/data";
 import { type Key, setLanguage, t } from "./i18n";
@@ -14,6 +14,8 @@ import { languageSwitch } from "./ui/language";
 import { updateBanner } from "./ui/update";
 import { hasNewPatch, loadPatches, showPatches } from "./ui/patches";
 import { showRewards } from "./ui/rewards";
+import { moveRoute, showRoute } from "./ui/route";
+import { drawSurvey, showExpedition } from "./ui/expedition";
 import { readCard, showCard } from "./ui/translate";
 
 const app = document.getElementById("app")!;
@@ -21,15 +23,19 @@ const settings: Settings = await api.settings();
 setLanguage(settings.language);
 
 if (location.search === "?popup") await startPopup();
-else if (location.search === "?rewards") await startRewards();
+else if (location.search === "?rewards") await startOverlay<RewardPrices>("rewards", (payload) => showRewards(app, payload, settings.language));
+else if (location.search === "?route") {
+  await listen<[number, number, number]>("route-move", ({ payload }) => moveRoute(payload));
+  await startOverlay<RouteDrawing>("route", (payload) => showRoute(app, payload));
+}
 else await startMain();
 
-/** Ödül panelinin yanındaki saydam pencere. */
-async function startRewards() {
-  document.documentElement.className = "rewards";
-  let last: RewardPrices | undefined;
-  const draw = () => last && showRewards(app, last, settings.language);
-  await listen<RewardPrices>("rewards", ({ payload }) => {
+/** Oyunun üstündeki saydam pencere: ödül fiyatları ya da Expedition rotası. */
+async function startOverlay<T>(event: string, show: (payload: T) => void) {
+  document.documentElement.className = "overlay";
+  let last: T | undefined;
+  const draw = () => last && show(last);
+  await listen<T>(event, ({ payload }) => {
     last = payload;
     draw();
   });
@@ -103,7 +109,7 @@ async function startPopup() {
 }
 
 async function startMain() {
-  type Tab = "market" | "build" | "patches" | "settings";
+  type Tab = "market" | "build" | "expedition" | "patches" | "settings";
   let tab: Tab = "market";
   const nav = h("nav", {});
   const alert = h("p", { className: "alert", role: "alert", hidden: true });
@@ -160,6 +166,7 @@ async function startMain() {
         input, result);
     },
     build: () => showBuild(content, settings, find),
+    expedition: () => showExpedition(content, settings),
     patches: () => showPatches(content, () => draw()),
     settings: () => showSettings(content, settings),
   };
@@ -178,7 +185,7 @@ async function startMain() {
     }
   };
   const drawNav = () => {
-    nav.replaceChildren(...(["market", "build", "patches", "settings"] as Tab[]).map((name) =>
+    nav.replaceChildren(...(["market", "build", "expedition", "patches", "settings"] as Tab[]).map((name) =>
       h("button", { className: name === tab ? "tab active" : "tab", ariaCurrent: name === tab ? "page" : null, onclick: () => { tab = name; draw(); } }, t(name as Key), name === "patches" && hasNewPatch() && h("span", { className: "dot", title: t("patchNew") }))),
       h("label", { className: "run" }, t("openHide"), hotkeyButton(settings, "app_hotkey", assign, () => warn("hotkey_invalid"))), languageSwitch(settings));
   };
@@ -202,6 +209,7 @@ async function startMain() {
     alert.hidden = true;
     if (tab === "build") draw();
   });
+  await listen<SurveyStatus>("route-status", (e) => drawSurvey(e.payload));
   await listen("build-failed", (e) => {
     alert.textContent = t("followFailed", { m: buildError(e.payload) });
     alert.hidden = false;

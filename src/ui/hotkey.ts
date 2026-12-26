@@ -2,7 +2,7 @@ import type { Settings } from "../api";
 import { t } from "../i18n";
 import { h } from "./dom";
 
-export type HotkeyName = "price_hotkey" | "translate_hotkey" | "app_hotkey";
+export type HotkeyName = "price_hotkey" | "translate_hotkey" | "app_hotkey" | "mark_hotkey" | "route_hotkey" | "detonator_hotkey" | "reset_hotkey";
 
 /** Tıklanınca yeni tuş bekleyen düğme. Esc veya başka yere tıklamak vazgeçer. */
 export function hotkeyButton(settings: Settings, key: HotkeyName, save: (change: Partial<Settings>) => Promise<unknown>, invalid: () => void) {

@@ -47,3 +47,7 @@ opt-level = "s"
 lto = "thin"
 strip = true
 panic = "abort"
+
+# Harita işaretlerinin aranması hız ister.
+[profile.release.package.poe2-asistan]
+opt-level = 3

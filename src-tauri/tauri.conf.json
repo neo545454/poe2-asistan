@@ -19,6 +19,10 @@
       {
         "label": "rewards", "create": false, "title": "PoE2 Asistan", "url": "index.html?rewards", "width": 230, "height": 600,
         "visible": false, "decorations": false, "transparent": true, "shadow": false, "focus": false, "alwaysOnTop": true, "skipTaskbar": true, "resizable": false
+      },
+      {
+        "label": "route", "create": false, "title": "PoE2 Asistan", "url": "index.html?route", "width": 800, "height": 600,
+        "visible": false, "decorations": false, "transparent": true, "shadow": false, "focus": false, "alwaysOnTop": true, "skipTaskbar": true, "resizable": false
       }
     ],
     "security": {

@@ -8,6 +8,8 @@ import { buildExchange, buildQuery, createSearch, limits, siteUrl } from "../src
 import { change, dps, formatStat, statName } from "../src/core/stats";
 import { uncalculated } from "../src/ui/compare";
 import { rewardText } from "../src/ui/rewards";
+import { Motion } from "../src/ui/route";
+import { type Term, termsFromScreen, withTerms, withoutTerms } from "../src/core/keywords";
 import { type Passive, mapFromScreen, passiveFromScreen } from "../src/core/passive";
 import { parsePatch } from "../src/core/patch";
 import { addPatchLines, patchTurkish } from "../src/core/patch-tr";
@@ -552,7 +554,7 @@ describe("ekranda eksik kalan kartlar", () => {
 });
 
 describe("ödül fiyatları", () => {
-  const row = { y: 0, amount: 1, exalted: 17.85, divine: 0.061, thin: false, pending: false };
+  const row = { y: 0, amount: 1, exalted: 17.85, divine: 0.061, thin: false, pending: null };
   test("birim, basamak ve belirsizlik", () => {
     expect(rewardText(row, "tr")).toBe("17,9 ex");
     expect(rewardText({ ...row, exalted: 0.83, thin: true }, "en")).toBe("~0.8 ex");
@@ -560,7 +562,8 @@ describe("ödül fiyatları", () => {
     expect(rewardText({ ...row, exalted: 438, divine: 1.5 }, "tr")).toBe("1,5 div");
     expect(rewardText({ ...row, amount: null }, "tr")).toBe("tanesi 17,9 ex");
     expect(rewardText({ ...row, exalted: null, divine: null }, "tr")).toBe("fiyat yok");
-    expect(rewardText({ ...row, exalted: null, divine: null, pending: true }, "tr")).toBe("aranıyor…");
+    expect(rewardText({ ...row, exalted: null, divine: null, pending: 0 }, "tr")).toBe("aranıyor…");
+    expect(rewardText({ ...row, exalted: null, divine: null, pending: 3 }, "tr")).toBe("sırada: 3");
   });
 });
 
@@ -652,6 +655,58 @@ Right click this item in your inventory to set it to be active. This item is con
   });
 });
 
+describe("denemeler ve terim kutuları", () => {
+  const trials: { nodes: Passive[]; lines: Record<string, string> } = read("public/data/trials-tr.json");
+  const keywords: { terms: Term[]; lines: Record<string, string> } = read("public/data/terms-tr.json");
+  addTemplates(trials.lines);
+  addDescriptions(keywords.lines);
+  const line = (text: string, y: number, x = 0.5): ScreenLine => ({ text, x, y, left: x - text.length * 0.0015, height: 0.015 });
+  /** Terim kutusu: ortalı başlık ve satırlara bölünmüş paragraflar */
+  const box = ([name, texts]: Term, top = 0.1, x = 0.5) => {
+    const rows = texts.flatMap((t) => t.match(/.{1,60}(?:\s|$)/g) ?? []);
+    return [line(name, top, x), ...rows.map((r, i) => line(r.trim(), top + 0.03 + i * 0.018, x))];
+  };
+
+  test("bütün satırların Türkçesi var", () => {
+    const rows = [...trials.nodes.flatMap((n) => n[1]), ...keywords.terms.flatMap((t) => t[1])].map(translateLine);
+    expect(rows.filter((r) => !r.translated || r.text.includes("#")).map((r) => r.source)).toEqual([]);
+  });
+
+  test("Boon, Affliction ve deneme özellikleri tanınır", () => {
+    const screen = [line("Weakened Flesh", 0.3), line("25% less Maximum Honour", 0.33)];
+    expect(passiveFromScreen(screen, trials.nodes)).toMatchObject({ name: "Weakened Flesh", chips: [{ text: "Affliction" }], sections: [[{ translated: true }]] });
+  });
+
+  test("Sekhemas oda kartı, ekran görüntüsündeki gibi", () => {
+    const card = linesNearCursor([line("ESCAPE TRIAL", 0.18), line("Awards Gold Key", 0.31), line("Afflicts you with Weakened Flesh on Entry", 0.365), line("25% less Maximum Honour", 0.42)].map((l) => ({ ...l, height: 0.05 })), [0.5, 0.6])!;
+    expect([card.name, card.sections[0].map((r) => r.text)]).toEqual(["Escape Trial", ["Altın Anahtar verir", "Girince Weakened Flesh verir (Affliction)", expect.stringContaining("Onur")]]);
+  });
+
+  test("terim kutuları adından ve açıklamasından tanınır", () => {
+    const missed = keywords.terms.filter((_, i) => i % 9 === 0).filter((t) => t[1].join("").length > 25).filter((t) => {
+      const [found] = termsFromScreen(box(t), keywords.terms);
+      return found?.name !== t[0] || found.rows[0].source !== t[1][0];
+    });
+    expect(missed.map((t) => t[0])).toEqual([]);
+  });
+
+  test("terimler asıl kartın altına eklenir, yan yana olsa da karışmaz", () => {
+    const [honour, bleeding] = ["Honour", "Bleeding"].map((n) => keywords.terms.find((t) => t[0] === n)!);
+    const main = [line("Weakened Flesh", 0.02), line("25% less Maximum Honour", 0.05)];
+    const screen = [...main, ...box(honour, 0.1, 0.4), ...box(bleeding, 0.105, 0.62)];
+    const found = termsFromScreen(screen, keywords.terms);
+    expect(found.map((f) => f.name)).toEqual(["Honour", "Bleeding"]);
+    expect(withoutTerms(screen, found)).toEqual(main);
+    const card = withTerms(passiveFromScreen(screen, trials.nodes), found)!;
+    expect([card.name, card.sections.length, card.sections[1][0].source, card.sections[2][0].source]).toEqual(["Weakened Flesh", 3, "Honour", "Bleeding"]);
+    expect(withTerms(undefined, found)).toMatchObject({ name: "Honour", chips: [{ text: "Terim" }] });
+    const ring = cardFromText("Item Class: Rings\nRarity: Rare\nDoom Loop\nRuby Ring\n--------\nItem Level: 80", []);
+    expect(withTerms(ring, found)).toMatchObject({ name: "Doom Loop", sections: [...ring.sections, [{ source: "Honour" }, {}, {}, {}], expect.anything()] });
+    // Adı geçip açıklaması olmayan terim kutu değildir.
+    expect(termsFromScreen([line("Honour", 0.3), line("Bir sohbet yazısı", 0.33)], keywords.terms)).toEqual([]);
+  });
+});
+
 describe("atlas, waystone ve tablet yazıları", () => {
   const { contents, lines }: { contents: Array<[string, string[]]>; lines: Record<string, string> } = read("public/data/map-tr.json");
   addTemplates(lines);
@@ -695,4 +750,21 @@ describe("atlas, waystone ve tablet yazıları", () => {
     expect(text("Players and their Minions deal no damage for 3 out of every 10 seconds")).toEqual(["Her 10 saniyenin 3 saniyesinde oyuncular ve Minyonları hasar vermez"]);
     expect(text("-10% maximum Player Resistances")).toEqual(["Oyuncuların maksimum Dirençleri -%10"]);
   });
+});
+
+test("Expedition rotası harita kayarken onunla ilerler, durunca yerine oturur", () => {
+  const motion = new Motion();
+  expect(motion.place(1000)).toEqual([0, 0, false]);
+  // Harita saniyede 250 piksel kayıyor; ölçümler düzensiz aralıklarla ve gecikerek geliyor.
+  for (const at of [1000, 1031, 1052, 1110, 1128]) motion.measure((at - 1000) / 4, 0, at);
+  for (const now of [1140, 1190, 1250]) expect(motion.place(now)[0]).toBeCloseTo((now + 26 - 1000) / 4, 5);
+  // Yeni ölçüm gelmezse sonsuza dek kaymaz.
+  expect(motion.place(1300)).toEqual([32, 0, false]);
+  // Karakter durdu.
+  motion.measure(40, 0, 1160);
+  motion.measure(40, 0, 1190);
+  expect(motion.place(1195)).toEqual([40, 0, false]);
+  // Harita başka yere atladı.
+  motion.measure(900, 0, 1220);
+  expect(motion.place(1222)).toEqual([900, 0, false]);
 });

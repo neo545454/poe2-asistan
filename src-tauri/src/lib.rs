@@ -1,13 +1,18 @@
 mod build;
 mod engine;
+mod expedition;
 mod game;
 mod league;
 mod limiter;
+mod mapicons;
 mod patches;
 mod pob;
 mod rewards;
+mod route;
+mod runes;
 mod settings;
 mod trade;
+mod walls;
 
 use serde::Serialize;
 use serde_json::Value;
@@ -26,7 +31,7 @@ use tauri::{
     tray::{MouseButton, TrayIconBuilder, TrayIconEvent},
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewWindowBuilder, WindowEvent,
 };
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use tauri_plugin_updater::UpdaterExt;
 use trade::{Trade, TradeError};
 
@@ -39,7 +44,7 @@ struct PopupContent {
     mode: &'static str,
     /// Oyundan metin alınamadıysa boştur.
     text: Option<String>,
-    /// Oyunun metin vermediği yerlerde (yetenek paneli, pasif ağacı) ekrandan okunan satırlar: büyütülmüş ve asıl boydaki okuma.
+    /// Ekrandan okunan satırlar. Oyunun metin vermediği yerlerde (yetenek paneli, pasif ağacı) büyütülmüş ve asıl boydaki okuma, item'da yalnızca asıl boydaki.
     screens: Vec<Vec<league::Line>>,
     /// Farenin yeri, oyun ekranının oranı olarak (0–1).
     cursor: [f32; 2],
@@ -65,6 +70,13 @@ struct App {
     opened: AtomicU64,
     /// Açılıştaki program dosyasının zamanı; değiştiyse yeni sürüm kurulmuştur.
     built: Option<std::time::SystemTime>,
+    /// Expedition rotasını çizen iş parçacığına giden tuşlar.
+    expedition: std::sync::mpsc::Sender<expedition::Action>,
+    /// Expedition haritası okunuyor mu? Rota tuşları yalnızca o zaman çalışır.
+    surveying: AtomicBool,
+    survey_status: Mutex<expedition::Status>,
+    /// Expedition okunurken paneli açılan son taş.
+    stone: Mutex<Option<runes::Inspected>>,
 }
 
 #[tauri::command]
@@ -74,17 +86,36 @@ fn get_settings(app: State<App>) -> Settings {
 
 #[tauri::command]
 fn save_settings(handle: AppHandle, app: State<App>, settings: Settings) -> Result<(), String> {
-    let price = Shortcut::from_str(&settings.price_hotkey).map_err(|_| "hotkey_invalid")?;
-    let translate = Shortcut::from_str(&settings.translate_hotkey).map_err(|_| "hotkey_invalid")?;
-    let open = Shortcut::from_str(&settings.app_hotkey).map_err(|_| "hotkey_invalid")?;
-    if price == translate || open == price || open == translate {
-        return Err("hotkey_same".into());
+    let mut keys = Vec::new();
+    for key in [&settings.price_hotkey, &settings.translate_hotkey, &settings.app_hotkey, &settings.mark_hotkey, &settings.route_hotkey, &settings.detonator_hotkey, &settings.reset_hotkey] {
+        let key = Shortcut::from_str(key).map_err(|_| "hotkey_invalid")?;
+        if keys.contains(&key) {
+            return Err("hotkey_same".into());
+        }
+        keys.push(key);
     }
     settings.save(&app.settings_path)?;
     set_popup_size(&handle, &settings);
     *app.settings.lock().unwrap() = settings.clone();
     let _ = handle.emit("settings", settings);
     Ok(())
+}
+
+/// Expedition haritasını okumayı başlatır ya da bitirir.
+#[tauri::command]
+fn survey(app: State<App>, start: bool) {
+    let _ = app.expedition.send(if start { expedition::Action::Start } else { expedition::Action::Stop });
+}
+
+/// Haritayı yeniden okutmadan rotayı ve seçimleri siler.
+#[tauri::command]
+fn reset_route(app: State<App>) {
+    let _ = app.expedition.send(expedition::Action::Reset);
+}
+
+#[tauri::command]
+fn survey_status(app: State<App>) -> expedition::Status {
+    app.survey_status.lock().unwrap().clone()
 }
 
 /// Yazılar, boşluklar ve pencere aynı oranda küçülür.
@@ -314,16 +345,6 @@ fn exe_time() -> Option<std::time::SystemTime> {
     std::env::current_exe().ok()?.metadata().ok()?.modified().ok()
 }
 
-/// Bu sürüm bu bilgisayarda ilk kez mi açılıyor? Açılan sürüm dosyaya yazılır.
-fn is_new_version(file: &std::path::Path, version: &str) -> bool {
-    if std::fs::read_to_string(file).is_ok_and(|last| last.trim() == version) {
-        return false;
-    }
-    let _ = file.parent().map(std::fs::create_dir_all);
-    let _ = std::fs::write(file, version);
-    true
-}
-
 fn hide_popup(handle: &AppHandle) {
     // Geç gelen arama sonucu kapatılmış pencereyi geri açmasın.
     *handle.state::<App>().placement.lock().unwrap() = None;
@@ -407,11 +428,14 @@ fn open_popup(handle: AppHandle, mode: &'static str) {
         let limit = if text.is_some() { 400 } else { 3000 };
         let lines = lines.recv_timeout(Duration::from_millis(limit)).ok();
         let tip = text.as_ref().zip(lines.as_ref()).and_then(|(text, lines)| league::find_tip(lines, text, view.rect));
-        let screens = if text.is_none() && mode == "translate" {
+        let screens = if mode != "translate" {
+            Vec::new()
+        } else if text.is_none() {
             let large = large.recv_timeout(Duration::from_millis(3000)).ok();
             large.into_iter().chain(lines).filter(|lines| !lines.is_empty()).collect()
         } else {
-            Vec::new()
+            // Item'ın kendisi kopyalandı; ekrandan yalnızca altındaki terim kutuları okunur.
+            lines.into_iter().collect()
         };
         let cursor = [(view.cursor.0 - view.rect.x) as f32 / view.rect.w as f32, (view.cursor.1 - view.rect.y) as f32 / view.rect.h as f32];
         let content = PopupContent { mode, text, screens, cursor };
@@ -479,6 +503,18 @@ fn watch_game(handle: AppHandle) {
             let settings = app.settings.lock().unwrap();
             wanted.extend(Shortcut::from_str(&settings.price_hotkey).ok());
             wanted.extend(Shortcut::from_str(&settings.translate_hotkey).ok());
+            if let Some(key) = with_alt(&settings.translate_hotkey).filter(|key| !wanted.contains(key)) {
+                wanted.push(key);
+            }
+        }
+        if in_game {
+            let app = handle.state::<App>();
+            let settings = app.settings.lock().unwrap();
+            if app.surveying.load(Ordering::SeqCst) {
+                let keys = [&settings.mark_hotkey, &settings.route_hotkey, &settings.detonator_hotkey, &settings.reset_hotkey];
+                let keys: Vec<_> = keys.into_iter().filter_map(|key| Shortcut::from_str(key).ok()).filter(|key| !wanted.contains(key)).collect();
+                wanted.extend(keys);
+            }
         }
         if in_game && popup_visible(&handle) {
             if clicked {
@@ -493,7 +529,8 @@ fn watch_game(handle: AppHandle) {
                 let _ = shortcuts.unregister(*old);
             }
             for new in wanted.iter().filter(|s| !active.contains(s)) {
-                if shortcuts.register(*new).is_err() {
+                let extra = with_alt(&handle.state::<App>().settings.lock().unwrap().translate_hotkey) == Some(*new);
+                if shortcuts.register(*new).is_err() && !extra {
                     let _ = handle.emit("hotkey-busy", new.into_string());
                 }
             }
@@ -527,6 +564,8 @@ fn watch_rewards(handle: AppHandle) {
     let mut found = Vec::new();
     let mut shown: Option<(game::Rect, Vec<rewards::Row>)> = None;
     let mut misses = 0;
+    // Panelin açıldığı an ve sarı çerçeveli yuvası.
+    let (mut opened, mut gold) = (std::time::Instant::now(), None);
     // Skill araması sürerken ve hemen sonrasında yenisi başlamaz: bu saniyeye kadar beklenir.
     let skill_wait = Arc::new(AtomicU64::new(0));
     let mut pause = 3000;
@@ -537,7 +576,10 @@ fn watch_rewards(handle: AppHandle) {
             let settings = app.settings.lock().unwrap();
             (settings.reward_prices, settings.league.clone())
         };
-        let view = if enabled { game::view() } else { None };
+        // Rota için taşların rünleri, fiyatlar kapalıyken de okunur.
+        let surveying = handle.state::<App>().surveying.load(Ordering::SeqCst);
+        let captured = std::time::Instant::now();
+        let view = if enabled || surveying { game::view() } else { None };
         // Panel açıkken yalnızca onun bulunduğu şerit alınır.
         let area = view.as_ref().map(|view| match panel {
             Some(p) if p.x >= view.rect.x && p.x + p.w <= view.rect.x + view.rect.w => game::Rect { x: p.x, w: p.w, ..view.rect },
@@ -554,6 +596,16 @@ fn watch_rewards(handle: AppHandle) {
             if panel != Some(place) || last != shot.bgra {
                 let rows = rewards::read(shot);
                 if !rows.is_empty() {
+                    if surveying {
+                        let screen = view.as_ref().map_or(place, |v| v.rect);
+                        let slot = league::capture(runes::panel_area(place, screen)).and_then(|s| runes::gold_slot(&s, screen.h as f32 / 1440.0));
+                        if panel.is_none() {
+                            gold = None;
+                            *handle.state::<App>().stone.lock().unwrap() = None;
+                            opened = captured;
+                        }
+                        gold = gold.or(slot);
+                    }
                     (panel, found) = (Some(place), rows);
                     last.clone_from(&shot.bgra);
                     misses = 0;
@@ -570,8 +622,48 @@ fn watch_rewards(handle: AppHandle) {
         } else {
             misses += 1;
         }
+        let now = rewards::now();
+        // Panel kapansa da görülen skill'lerin fiyatı aranır; yeniden açılınca hazır olur.
+        if enabled && now >= skill_wait.load(Ordering::SeqCst) && handle.state::<App>().trade.has_spare() {
+            let visible: &[_] = if panel.is_some() { &found } else { &[] };
+            let next = {
+                let mut prices = prices.lock().unwrap();
+                prices.queue(visible);
+                // Lig değiştiyse fiyatlar yenilenene kadar aranmaz; bulunanlar eski lige yazılırdı.
+                let next = if prices.is_for(&league) { prices.next_skill(visible, now) } else { None };
+                prices.search(next.as_ref());
+                next
+            };
+            if let Some(skill) = next {
+                skill_wait.store(now + 60, Ordering::SeqCst);
+                let league = league.clone();
+                let (handle, prices, cache, wait) = (handle.clone(), prices.clone(), cache.clone(), skill_wait.clone());
+                tauri::async_runtime::spawn(async move {
+                    let result = rewards::offers(&handle.state::<App>().trade, &league, &skill).await;
+                    let now = rewards::now();
+                    let pause = match result {
+                        Ok(offers) => {
+                            prices.lock().unwrap().add_skill(&league, &skill, &offers, now, &cache);
+                            1
+                        }
+                        Err(TradeError::RateLimit { seconds }) => seconds.max(60),
+                        Err(TradeError::Site { .. }) => {
+                            prices.lock().unwrap().fail_skill(&skill, now);
+                            10
+                        }
+                        Err(TradeError::Network { .. }) => 60,
+                    };
+                    prices.lock().unwrap().search(None);
+                    wait.store(now + pause, Ordering::SeqCst);
+                });
+            }
+        }
         if view.is_none() || misses >= MISSES || panel.is_none() {
-            panel = None;
+            if panel.take().is_some() {
+                if let Some(stone) = handle.state::<App>().stone.lock().unwrap().as_mut() {
+                    stone.closed = Some(std::time::Instant::now());
+                }
+            }
             last.clear();
             misses = 0;
             if shown.take().is_some() {
@@ -580,7 +672,6 @@ fn watch_rewards(handle: AppHandle) {
             continue;
         }
         let (Some(view), Some(at)) = (view, panel) else { continue };
-        let now = rewards::now();
         if prices.lock().unwrap().start_refresh(&league, now) {
             let (prices, cache, league) = (prices.clone(), cache.clone(), league.clone());
             tauri::async_runtime::spawn(async move {
@@ -589,25 +680,19 @@ fn watch_rewards(handle: AppHandle) {
                 }
             });
         }
-        if now >= skill_wait.load(Ordering::SeqCst) && handle.state::<App>().trade.has_spare() {
-            let next = prices.lock().unwrap().next_skill(&found, now);
-            if let Some(skill) = next {
-                skill_wait.store(now + 60, Ordering::SeqCst);
-                let (handle, prices, cache, wait) = (handle.clone(), prices.clone(), cache.clone(), skill_wait.clone());
-                tauri::async_runtime::spawn(async move {
-                    let result = rewards::offers(&handle.state::<App>().trade, &league, &skill).await;
-                    let now = rewards::now();
-                    let pause = match result {
-                        Ok(offers) => {
-                            prices.lock().unwrap().add_skill(&league, &skill, &offers, now, &cache);
-                            3
-                        }
-                        Err(TradeError::RateLimit { seconds }) => seconds.max(60),
-                        Err(_) => 60,
-                    };
-                    wait.store(now + pause, Ordering::SeqCst);
-                });
+        if let Some(slot) = gold.filter(|_| surveying) {
+            let choices = rewards::choices(&found, &prices.lock().unwrap(), slot, now);
+            let app = handle.state::<App>();
+            let mut stone = app.stone.lock().unwrap();
+            if !choices.is_empty() {
+                stone.get_or_insert_with(|| runes::Inspected { since: opened, closed: None, stone: Default::default() }).stone.add(choices);
             }
+        }
+        if !enabled {
+            if shown.take().is_some() {
+                game::hide(hwnd as _);
+            }
+            continue;
         }
         let Some(rows) = prices.lock().unwrap().price(&found, now) else { continue };
         if shown.as_ref().is_some_and(|(p, r)| *p == at && *r == rows) {
@@ -626,11 +711,30 @@ fn watch_rewards(handle: AppHandle) {
     }
 }
 
+/// Oyun terim kutularını Alt basılıyken gösterir; açıklama tuşu o sırada da çalışmalıdır. Tuşta zaten Alt varsa boş.
+fn with_alt(key: &str) -> Option<Shortcut> {
+    let key = Shortcut::from_str(key).ok()?;
+    (!key.mods.contains(Modifiers::ALT)).then(|| Shortcut::new(Some(key.mods | Modifiers::ALT), key.key))
+}
+
 fn on_shortcut(handle: &AppHandle, shortcut: &Shortcut) {
-    let (price, translate, open) = {
+    let route = {
         let app = handle.state::<App>();
         let s = app.settings.lock().unwrap();
-        (Shortcut::from_str(&s.price_hotkey).ok(), Shortcut::from_str(&s.translate_hotkey).ok(), Shortcut::from_str(&s.app_hotkey).ok())
+        let is = |key: &str| Shortcut::from_str(key).ok() == Some(*shortcut);
+        let used = [&s.price_hotkey, &s.translate_hotkey, &s.app_hotkey].iter().any(|key| is(key));
+        let keys = [(&s.mark_hotkey, expedition::Action::Mark), (&s.route_hotkey, expedition::Action::Route), (&s.detonator_hotkey, expedition::Action::Detonator), (&s.reset_hotkey, expedition::Action::Reset)];
+        let found = keys.into_iter().find(|(key, _)| !used && is(key)).map(|(_, action)| action);
+        found
+    };
+    if let Some(action) = route {
+        let _ = handle.state::<App>().expedition.send(action);
+        return;
+    }
+    let (price, translate, alt, open) = {
+        let app = handle.state::<App>();
+        let s = app.settings.lock().unwrap();
+        (Shortcut::from_str(&s.price_hotkey).ok(), Shortcut::from_str(&s.translate_hotkey).ok(), with_alt(&s.translate_hotkey), Shortcut::from_str(&s.app_hotkey).ok())
     };
     let mode = if Some(*shortcut) == price {
         "price"
@@ -638,6 +742,8 @@ fn on_shortcut(handle: &AppHandle, shortcut: &Shortcut) {
         "translate"
     } else if Some(*shortcut) == open {
         return toggle_main(handle);
+    } else if Some(*shortcut) == alt {
+        "translate"
     } else {
         return hide_popup(handle);
     };
@@ -671,6 +777,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_settings,
             save_settings,
+            survey,
+            survey_status, reset_route,
             get_leagues,
             trade_search,
             trade_exchange,
@@ -703,10 +811,14 @@ pub fn run() {
         ])
         .setup(|app| {
             let settings_path = app.path().app_config_dir()?.join("settings.json");
-            let first_run = !settings_path.exists();
             let settings = Settings::load(&settings_path);
             let turkish = settings.language != "en";
+            let (send, actions) = std::sync::mpsc::channel();
             app.manage(App {
+                expedition: send,
+                surveying: AtomicBool::new(false),
+                survey_status: Mutex::default(),
+                stone: Mutex::default(),
                 settings: Mutex::new(settings),
                 settings_path,
                 trade: Trade::new(),
@@ -743,15 +855,14 @@ pub fn run() {
                 })
                 .build(app)?;
 
-            // Program arka planda başlar. İlk kurulumdan ve güncellemeden sonra çalıştığı görülsün diye pencere bir kez açılır.
-            let updated = is_new_version(&app.path().app_config_dir()?.join("version.txt"), &app.package_info().version.to_string());
-            if first_run || updated {
-                show_main(app.handle());
-            }
+            // Kullanıcı programı açtığında penceresini görür; çarpıya basınca saatin yanında çalışmayı sürdürür.
+            show_main(app.handle());
             let handle = app.handle().clone();
             std::thread::spawn(move || watch_game(handle));
             let handle = app.handle().clone();
             std::thread::spawn(move || watch_rewards(handle));
+            let handle = app.handle().clone();
+            std::thread::spawn(move || expedition::watch(handle, actions));
             let handle = app.handle().clone();
             std::thread::spawn(move || watch_build(handle));
             Ok(())
@@ -783,16 +894,12 @@ pub fn run() {
 }
 
 #[cfg(test)]
-mod tests {
+mod hotkey_tests {
     use super::*;
 
     #[test]
-    fn window_opens_once_after_an_update() {
-        let dir = std::env::temp_dir().join(format!("poe2-asistan-version-{}", std::process::id()));
-        let file = dir.join("version.txt");
-        assert!(is_new_version(&file, "0.4.1"));
-        assert!(!is_new_version(&file, "0.4.1"));
-        assert!(is_new_version(&file, "0.5.0"));
-        std::fs::remove_dir_all(dir).unwrap();
+    fn translate_key_also_works_with_alt() {
+        assert_eq!(with_alt("Ctrl+T"), Shortcut::from_str("Ctrl+Alt+T").ok());
+        assert_eq!(with_alt("Alt+T"), None);
     }
 }
