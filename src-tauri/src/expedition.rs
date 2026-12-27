@@ -316,9 +316,11 @@ impl Plan {
         }
     }
 
-    /// Bir şey değiştiyse hesaplanacak yeni sıra. Harita okunmadan, ancak bir taşın rünleri okunduysa sıralanır.
+    /// Bir şey değiştiyse hesaplanacak yeni sıra. Harita ve bütün taşların rünleri okunmadan sıralanmaz (proje sahibinin
+    /// kararı: eksik bilgiyle çıkan sıra yanıltıyordu); detonatör gösterildiyse okunanlarla yetinilir.
     fn task(&self, settings: &Settings) -> Option<Task> {
-        if !self.read && self.route.is_none() && self.start.is_none() && self.stones() == 0 {
+        let whole = (self.read || self.route.is_some()) && self.survey.wanted(true).all(|p| p.stone.is_some());
+        if !whole && self.start.is_none() {
             return None;
         }
         let flat = |(x, y): (f32, f32)| (x as f64, y as f64 / TILT);
@@ -735,7 +737,13 @@ mod tests {
             assert!(plan.survey.update(&[icon(600.0), icon(300.0), icon(1100.0)]));
         }
         let mut settings = Settings::default();
-        // Harita okunmadan sıralanmaz.
+        // Harita ve bütün taşlar okunmadan sıralanmaz.
+        plan.read = true;
+        let stone = runes::Stone { choices: vec![runes::Choice { name: "Ödül".into(), amount: 1, size: 1, runes: vec![], gives: vec![], divine: None }] };
+        plan.survey.places[..2].iter_mut().for_each(|p| p.stone = Some(stone.clone()));
+        assert!(plan.task(&settings).is_none());
+        plan.survey.places[2].stone = Some(stone);
+        plan.read = false;
         assert!(plan.task(&settings).is_none());
         plan.read = true;
         let sort = |plan: &mut Plan, settings: &Settings| {
@@ -758,6 +766,28 @@ mod tests {
         settings.route_reach = 92;
         settings.route_bonus = 60;
         assert!(sort(&mut plan, &settings).1 < before);
+    }
+
+    /// Oyundan bir harita: 7 rünlü, Power geçiren taş ikinci sıraya konmuştu. Güçlendireceği rün yokken sonlarda kalmalı.
+    #[test]
+    fn keeps_the_big_stone_for_the_end() {
+        let icon = |(x, y)| mapicons::Icon { kind: Kind::Remnant, x, y };
+        let places = [(765.0, 521.0), (1025.0, 277.0), (1277.0, 315.0), (1120.0, 525.0), (756.0, 549.0), (870.0, 564.0), (880.0, 632.0), (907.0, 697.0)];
+        let mut plan = Plan { read: true, ..Default::default() };
+        for _ in 0..2 {
+            assert!(plan.survey.update(&places.map(icon)));
+        }
+        let stone = |name: &str, slot: usize| {
+            let runes = runes::RECIPES.iter().find(|r| r.0 == name).unwrap().2.clone();
+            Some(runes::Stone { choices: vec![runes::Choice { name: name.into(), amount: 1, size: runes.len(), gives: vec![runes[slot].clone()], runes, divine: Some(0.1) }] })
+        };
+        plan.survey.places.iter_mut().for_each(|p| p.stone = stone("Cyclonic Alloy", 0));
+        plan.survey.places[0].stone = stone("Breath of Aldur", 4);
+        assert_eq!(plan.survey.places[0].stone.as_ref().unwrap().choices[0].gives, ["Power"]);
+        let (basis, route, _) = plan.task(&Settings::default()).unwrap().run();
+        plan.take(basis, route);
+        let order = plan.drawing(1.0, None).marks[0].order;
+        assert!(order >= Some(7), "{order:?}");
     }
 
     #[test]

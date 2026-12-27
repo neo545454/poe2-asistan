@@ -85,9 +85,12 @@ export function showRoute(root: HTMLElement, { scale, marks, start, note }: Rout
         s("circle", { cx: x + 38 * scale, cy: y, r: 19 * scale, class: "order", "stroke-width": 2.5 * scale }),
         s("text", { x: x + 38 * scale, y: y + 10 * scale, "font-size": 29 * scale, "stroke-width": 5 * scale, class: "number" }, String(order)));
     }
-    if (!read) continue;
     const label = (text: string, down: number, kind: string) =>
       svg.append(s("text", { x, y: y + down * scale, "font-size": 18 * scale, "stroke-width": 5 * scale, class: kind }, text));
+    if (!read) {
+      label("?", 38, "pick rune");
+      continue;
+    }
     label(pick ? `★ ${pick[0]}` : "✓", 36, "pick");
     if (pick?.[1]) label(`→ ${pick[1]}`, 55, "pick rune");
   }

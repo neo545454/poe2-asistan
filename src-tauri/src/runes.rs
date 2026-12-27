@@ -23,13 +23,13 @@ const LATER: usize = 3;
 pub const UNREAD: Worth = Worth { waves: 3.0, own: 0, gives: 0, read: false };
 
 /// Sonraki taşlara geçince kazancı artıran rünler ve önemleri. Tehlikeli olanlar ile hatalı olabileceği yazılanlar (Bond, Life) önerilmez.
-const GOOD: [(&str, f64); 3] = [("Opulent", 3.0), ("Power", 3.0), ("Time", 2.0)];
+const GOOD: [(&str, f64); 3] = [("Opulent", 3.0), ("Power", 0.0), ("Time", 2.0)];
 
 /// Ganimeti artıran ama zorluğu yüzünden adı önerilmeyen rünler (Oath: yandaş çağıran canavar, Bond: daha çok ve daha
 /// özellikli Rare, Death: birleşip güçlenen canavarlar); Wisdom yalnızca deneyim verir. Listede olmayan rünler (Earth, Sky,
 /// Life, Soul, Cold...) yalnızca zorluk katar, ganimete etkisi yoktur (kaynak: poe2db'deki rün özellikleri).
 const OTHERS: [(&str, f64); 4] = [("Oath", 1.5), ("Bond", 0.8), ("Death", 0.8), ("Wisdom", 0.3)];
-/// Power, taştaki bütün öteki rünleri güçlendirir.
+/// Power tek başına ganimet katmaz, taştaki bütün öteki rünleri güçlendirir; bu yüzden ağırlığı 0, çarpanı vardır.
 const POWER: f64 = 1.5;
 /// Patlayan her taş, sonrakilerdeki canavarların nadirliğini bu oranda artırır.
 const RARITY: f64 = 0.5;
@@ -94,13 +94,13 @@ impl Worth {
     /// Taşta zaten olan rünün bir daha geçmesi bir şey katmaz.
     pub fn gain(&self, passed: &Passed) -> f64 {
         let mut left = self.own | passed.runes;
-        let mut runes = 1.0 + UNKNOWN_GIFT * passed.unread as f64 + if self.read { 0.0 } else { UNKNOWN_OWN };
+        let mut runes = UNKNOWN_GIFT * passed.unread as f64 + if self.read { 0.0 } else { UNKNOWN_OWN };
         let power = left >> *POWER_BIT & 1 == 1;
         while left != 0 {
             runes += WEIGHTS[left.trailing_zeros() as usize];
             left &= left - 1;
         }
-        self.waves * runes * (1.0 + RARITY * passed.stones as f64) * if power { POWER } else { 1.0 }
+        self.waves * (1.0 + runes * if power { POWER } else { 1.0 }) * (1.0 + RARITY * passed.stones as f64)
     }
 }
 
