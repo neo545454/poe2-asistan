@@ -8,6 +8,7 @@ import { buildExchange, buildQuery, createSearch, limits, siteUrl } from "../src
 import { change, dps, formatStat, statName } from "../src/core/stats";
 import { uncalculated } from "../src/ui/compare";
 import { rewardText } from "../src/ui/rewards";
+import { uniqueText } from "../src/ui/uniques";
 import { Motion } from "../src/ui/route";
 import { type Term, termsFromScreen, withTerms, withoutTerms } from "../src/core/keywords";
 import { type Passive, mapFromScreen, passiveFromScreen } from "../src/core/passive";
@@ -17,6 +18,8 @@ import patchLines from "../public/data/patch-tr.json";
 import { findStats, statChoices, toFilter } from "../src/core/stat-search";
 import { cheapestCut, keepingSearch, medianPrice, mostKept } from "../src/core/cost";
 import { wantedSearch } from "../src/core/wanted";
+import { GOALS, guideSearch } from "../src/core/expedition-guide";
+import { listingLines } from "../src/ui/market";
 import { type GemName, type ScreenLine, cardFromScreen, linesNearCursor } from "../src/core/screen";
 import { addDescriptions, addGemLines, addTemplates, toTurkish, translateLine, translateLines, translateStat } from "../src/core/turkish";
 
@@ -773,4 +776,48 @@ test("İngilizce olmayan item metni ayırt edilir", () => {
   expect(isForeignItem("Başka dilde başlık\r\n--------\r\nözellik")).toBe(true);
   expect(isForeignItem("Item Class: Bows\n--------\nx")).toBe(false);
   expect(isForeignItem("rastgele yazı")).toBe(false);
+});
+
+test("unique işaretinin yazısı", () => {
+  const mark = { x: 0, y: 0, w: 1, h: 1, ground: false, name: "Headhunter", divine: 296.9, exalted: 112000, more: false, thin: false, choices: 1 };
+  expect(uniqueText(mark, "tr")).toBe("297 div");
+  expect(uniqueText({ ...mark, ground: true }, "tr")).toBe("297 div · Headhunter");
+  expect(uniqueText({ ...mark, more: true, thin: true, divine: 13 }, "tr")).toBe("~13 div+");
+  expect(uniqueText({ ...mark, ground: true, choices: 4 }, "tr")).toBe("297 div olabilir · Headhunter");
+});
+
+describe("Expedition rehberi", () => {
+  test("waystone araması T15 ve önerilen üç değeri ister", () => {
+    const { query } = buildQuery(guideSearch("waystone", 0, data).search, "securable");
+    expect(query.filters.map_filters.filters).toEqual({ map_tier: { min: 15, max: 15 }, map_magic_monsters: { min: 30, max: undefined }, map_rare_monsters: { min: 30, max: undefined }, map_iir: { min: 20, max: undefined } });
+    expect(query.filters.type_filters.filters.category).toEqual({ option: "map.waystone" });
+    expect(query).not.toHaveProperty("type");
+  });
+
+  test("tablet araması kullanılmamış Expedition Tablet'leri ister", () => {
+    const { query } = buildQuery(guideSearch("tablet", 1, data).search, "securable");
+    expect(query).toMatchObject({ type: "Expedition Tablet" });
+    expect(query.stats).toEqual([{ type: "and", filters: [
+      { id: "implicit.stat_1714888636", value: { min: 10, max: undefined } }, { id: "explicit.stat_3653794255" }, { id: "explicit.stat_3871299443" }] }]);
+  });
+
+  test("önerilen her özellik sitede aranabilir ve listeden yeniden eklenebilir", () => {
+    for (const [kind, count] of [["waystone", 7], ["tablet", 13]] as const) {
+      GOALS[kind].forEach((goal, i) => {
+        const { search } = guideSearch(kind, i, data);
+        expect(search.filters).toHaveLength(count);
+        expect(search.filters.filter((f) => f.on)).toHaveLength(Object.keys(goal.on).length);
+      });
+    }
+    expect(findStats(statChoices(data), "canavar etkinliği", "Map")[0].filter.path).toBe("map_filters.map_magic_monsters");
+    expect(findStats(statChoices(data), "canavar etkinliği", "Ring").some((c) => c.filter.path)).toBe(false);
+  });
+
+  test("ilandaki item'ın değerleri okunur yazılır", () => {
+    expect(listingLines({
+      properties: [{ name: "Tablet", values: [] }, { name: "[MonsterEffectiveness|Monster Effectiveness]", values: [["+31%", 1]] }],
+      implicitMods: ["10 uses remaining"],
+      explicitMods: [{ description: "Map contains 17% increased number of [Runic] Monster Markers" }],
+    })).toEqual(["Monster Effectiveness: +31%", "10 uses remaining", "Map contains 17% increased number of Runic Monster Markers"]);
+  });
 });

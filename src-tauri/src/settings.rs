@@ -19,20 +19,19 @@ pub struct Settings {
     pub popup_size: u32,
     /// Kalguuran Expedition ödüllerinin fiyatları panelin yanına yazılsın mı?
     pub reward_prices: bool,
-    /// Expedition rotası: yer seçme, rotayı çizme ve detonatörün yerini değiştirme tuşları. Yalnızca harita okunurken çalışırlar.
-    pub mark_hotkey: String,
-    pub route_hotkey: String,
+    /// Ekranda görünen değerli unique'ler işaretlensin mi ve en az kaç exalted ederse?
+    pub unique_prices: bool,
+    pub unique_least: u32,
+    /// Expedition haritasını okumaya başlama tuşu; oyun öndeyken hep çalışır.
+    pub survey_hotkey: String,
+    /// Detonatörü gösterme tuşu; yalnızca harita okunurken çalışır.
     pub detonator_hotkey: String,
-    /// Seçimleri, detonatörü ve rotayı siler.
-    pub reset_hotkey: String,
     /// Tablet ya da Logbook'tan gelen yüzde uzaklık artışı.
     pub route_bonus: u32,
     /// Patlayıcılar arasında, oyunda ölçülen en uzun mesafenin yüzde kaçı bırakılacağı.
     pub route_reach: u32,
     /// Tablet ya da Logbook'tan gelen yüzde patlama yarıçapı artışı.
     pub route_radius_bonus: u32,
-    /// Ekrandan okunamazsa kullanılacak patlayıcı sayısı; 0 ise yok.
-    pub route_count: u32,
 }
 
 /// Ekrandan lig okunana kadar kullanılan lig.
@@ -51,14 +50,13 @@ impl Default for Settings {
             listing_status: "securable".into(),
             popup_size: 80,
             reward_prices: true,
-            mark_hotkey: "F5".into(),
-            route_hotkey: "F6".into(),
+            unique_prices: true,
+            unique_least: 50,
+            survey_hotkey: "F5".into(),
             detonator_hotkey: "F7".into(),
-            reset_hotkey: "F8".into(),
             route_bonus: 0,
             route_reach: 92,
             route_radius_bonus: 0,
-            route_count: 0,
         }
     }
 }

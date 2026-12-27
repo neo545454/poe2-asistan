@@ -28,7 +28,7 @@ export function settingFields(settings: Settings) {
 
   const hotkey = (key: HotkeyName) => hotkeyButton(settings, key, save, () => (status.textContent = t("hotkey_invalid")));
 
-  const number = (key: "range_percent" | "route_bonus" | "route_radius_bonus" | "route_count", min: number, max: number) => {
+  const number = (key: "range_percent" | "unique_least" | "route_bonus" | "route_radius_bonus", min: number, max: number) => {
     const node = h("input", {
       type: "number", min: String(min), max: String(max), value: String(settings[key]),
       onchange: () => {
@@ -92,6 +92,8 @@ export function showSettings(root: HTMLElement, settings: Settings) {
       field(t("appHotkey"), hotkey("app_hotkey")),
       field(t("popupSize"), select(String(settings.popup_size), ["70", "80", "90", "100"].map((v) => [v, t(`size_${v}` as Key)]), (v) => save({ popup_size: Number(v) }))),
       field(t("rewardPrices"), select(settings.reward_prices ? "on" : "off", [["on", t("on")], ["off", t("off")]], (v) => save({ reward_prices: v === "on" }))),
+      field(t("uniquePrices"), select(settings.unique_prices ? "on" : "off", [["on", t("on")], ["off", t("off")]], (v) => save({ unique_prices: v === "on" }))),
+      field(t("uniqueLeast"), number("unique_least", 1, 100000), new Text(" ex")),
       field(t("range"), number("range_percent", 0, 90), new Text(" %")),
       field(t("listing"), select(settings.listing_status,
         ["securable", "available", "online", "any"].map((v) => [v, t(`l_${v}` as Key)]), (v) => save({ listing_status: v }))),
@@ -99,6 +101,7 @@ export function showSettings(root: HTMLElement, settings: Settings) {
     status,
     h("p", { className: "note" }, t("leagueHint", { l: settings.league, p: settings.price_hotkey, t: settings.translate_hotkey })),
     h("p", { className: "note" }, t("rewardHint")),
+    h("p", { className: "note" }, t("uniqueHint")),
     h("p", { className: "note" }, t("risk")));
 }
 

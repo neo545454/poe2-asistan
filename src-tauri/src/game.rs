@@ -9,13 +9,16 @@ use std::{
 use windows::Win32::{
     Foundation::{HWND, POINT, RECT},
     Graphics::{Dwm::DwmFlush, Gdi::ClientToScreen},
-    System::DataExchange::GetClipboardSequenceNumber,
+    System::{
+        DataExchange::GetClipboardSequenceNumber,
+        Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_LOWEST},
+    },
     UI::{
         HiDpi::GetDpiForWindow,
         Input::KeyboardAndMouse::*,
         WindowsAndMessaging::{
-            GetAncestor, GetClientRect, GetCursorPos, GetForegroundWindow, GetWindowTextW, SetForegroundWindow, ShowWindow,
-            WindowFromPoint, GA_ROOT, SW_HIDE, SW_SHOWNOACTIVATE,
+            GetAncestor, GetClientRect, GetCursorPos, GetForegroundWindow, GetWindowTextW, SetForegroundWindow, SetWindowDisplayAffinity, ShowWindow,
+            WindowFromPoint, GA_ROOT, SW_HIDE, SW_SHOWNOACTIVATE, WDA_EXCLUDEFROMCAPTURE,
         },
     },
 };
@@ -77,6 +80,17 @@ pub fn show_quietly(hwnd: *mut c_void) {
 
 pub fn hide(hwnd: *mut c_void) {
     let _ = unsafe { ShowWindow(HWND(hwnd), SW_HIDE) };
+}
+
+/// Pencere ekran görüntülerinde çıkmaz; kendi çizdiğimiz işaretler ekranı okurken karışmaz. Eski Windows'ta etkisizdir.
+/// Windows bunu tıklama geçiren pencerede reddeder: `set_ignore_cursor_events`ten önce çağrılmalıdır, sonra da geçerli kalır.
+pub fn hide_from_capture(hwnd: *mut c_void) {
+    let _ = unsafe { SetWindowDisplayAffinity(HWND(hwnd), WDA_EXCLUDEFROMCAPTURE) };
+}
+
+/// Çağıran iş parçacığı oyunun işlemci payını almasın.
+pub fn lower_priority() {
+    let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST) };
 }
 
 pub fn is_front(hwnd: *mut c_void) -> bool {

@@ -1,7 +1,7 @@
 import { ClientTurkish } from "./client-tr";
 import type { Term } from "./keywords";
 import type { Passive } from "./passive";
-import type { GemName } from "./screen";
+import type { GemName, ScreenLine } from "./screen";
 import { addPatchLines } from "./patch-tr";
 import { addDescriptions, addGemLines, addTemplates } from "./turkish";
 
@@ -168,6 +168,16 @@ export async function englishItem(text: string): Promise<string> {
   if (!isForeignItem(text)) return text;
   client ??= get("client-tr").then((texts) => new ClientTurkish(texts));
   return (await client).item(text) ?? text;
+}
+
+/** Türkçe oyunun ekranından okunan pasif adları ve özelliklerinin İngilizcesi; tanınmayan satırlar olduğu gibi kalır. */
+export async function englishScreens(screens: ScreenLine[][]): Promise<ScreenLine[][]> {
+  const turkish = /[ığşİĞŞ]/;
+  // Birkaç Türkçe harf sohbetten de gelebilir.
+  if (!screens.some((lines) => lines.filter((l) => turkish.test(l.text)).length >= 2)) return screens;
+  client ??= get("client-tr").then((texts) => new ClientTurkish(texts));
+  const texts = await client;
+  return screens.map((lines) => texts.screen(lines));
 }
 
 let loading: Promise<GameData> | undefined;

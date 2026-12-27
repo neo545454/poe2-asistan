@@ -8,8 +8,6 @@ const SIZE: usize = 27;
 const HALF: i32 = SIZE as i32 / 2;
 /// İki işaret bundan yakınsa aynı işarettir.
 const SAME: f32 = 5.0;
-/// Farenin işareti seçmesi için en fazla uzaklığı.
-const NEAR: f32 = 22.0;
 /// Harita iki bakış arasında bu kadardan az kaydıysa yalnızca bilinen işaretlerin çevresine bakmak yeter.
 const AROUND: f32 = 26.0;
 
@@ -172,8 +170,6 @@ pub fn find(shot: &Shot, scale: f32, near: Option<&[Icon]>) -> Vec<Icon> {
 #[derive(Clone, Debug)]
 pub struct Place {
     pub icon: Icon,
-    /// Kullanıcı bunu istemiyor.
-    pub skipped: bool,
     /// Paneli açıldıysa ödülleri ve rünleri.
     pub stone: Option<Stone>,
     /// Kaç görüntüde görüldüğü; bir kez görülen yanlış okuma olabilir.
@@ -242,7 +238,7 @@ impl Survey {
             let at = Icon { x: icon.x - self.offset.0, y: icon.y - self.offset.1, ..*icon };
             match self.places.iter_mut().find(|p| (p.icon.x - at.x).hypot(p.icon.y - at.y) <= SAME) {
                 Some(place) => place.seen += 1,
-                None => self.places.push(Place { icon: at, skipped: false, stone: None, seen: 1 }),
+                None => self.places.push(Place { icon: at, stone: None, seen: 1 }),
             }
         }
         true
@@ -284,10 +280,6 @@ impl Survey {
         known.map(|(i, p)| (i, (p.icon.x - x).hypot(p.icon.y - y))).filter(|n| n.1 <= far).collect()
     }
 
-    pub fn keep_all(&mut self) {
-        self.places.iter_mut().for_each(|p| p.skipped = false);
-    }
-
     /// Bilinen işaretlerin son görüntüdeki yerleri.
     pub fn expected(&self) -> Vec<Icon> {
         self.places.iter().map(|p| Icon { x: p.icon.x + self.offset.0, y: p.icon.y + self.offset.1, ..p.icon }).collect()
@@ -298,25 +290,9 @@ impl Survey {
         (x - self.offset.0, y - self.offset.1)
     }
 
-    /// Farenin altındaki işareti rotadan çıkarır ya da geri alır; orada işaret yoksa false.
-    pub fn toggle(&mut self, x: f32, y: f32) -> bool {
-        let (x, y) = self.local(x, y);
-        let away = |p: &Place| (p.icon.x - x).hypot(p.icon.y - y);
-        let near = (0..self.places.len()).filter(|i| away(&self.places[*i]) <= NEAR).min_by(|a, b| away(&self.places[*a]).total_cmp(&away(&self.places[*b])));
-        if let Some(i) = near {
-            self.places[i].skipped ^= true;
-        }
-        near.is_some()
-    }
-
-    /// Kullanıcının istemedikleri.
-    pub fn skipped(&self) -> impl Iterator<Item = &Place> {
-        self.places.iter().filter(|p| p.skipped)
-    }
-
-    /// Rotaya girecek, birden çok kez görülmüş işaretler: remnant'lar ya da geri kalanlar.
+    /// Birden çok kez görülmüş işaretler: remnant'lar ya da geri kalanlar.
     pub fn wanted(&self, remnants: bool) -> impl Iterator<Item = &Place> {
-        self.places.iter().filter(move |p| !p.skipped && p.seen > 1 && (p.icon.kind == Kind::Remnant) == remnants)
+        self.places.iter().filter(move |p| p.seen > 1 && (p.icon.kind == Kind::Remnant) == remnants)
     }
 }
 
@@ -346,16 +322,11 @@ mod tests {
         assert_eq!(first.iter().filter(|i| i.kind == Kind::Remnant).count(), 2);
         let mut survey = Survey::default();
         assert!(survey.update(&first));
-        assert!(survey.toggle(205.0, 92.0));
         // Harita kaydı, yeni bir işaret göründü.
         let moved: Vec<_> = places.iter().map(|(k, x, y)| (*k, x + 31, y - 17)).chain([(0, 350, 250)]).collect();
         assert!(survey.update(&find(&draw(400, 300, &moved), 1.0, None)));
         assert!((survey.offset.0 - 31.0).abs() < 1.5 && (survey.offset.1 + 17.0).abs() < 1.5, "{:?}", survey.offset);
-        assert_eq!((survey.places.len(), survey.skipped().count(), survey.wanted(true).count() + survey.wanted(false).count()), (7, 1, 5));
-        // Aynı yere ikinci basış geri alır; boş yere basmak bir şey değiştirmez.
-        assert!(survey.toggle(231.0, 73.0));
-        assert!(!survey.toggle(20.0, 280.0));
-        assert_eq!((survey.places.len(), survey.skipped().count()), (7, 0));
+        assert_eq!((survey.places.len(), survey.wanted(true).count(), survey.wanted(false).count()), (7, 2, 4));
         // Geç gelen eski bir tarama yeni işareti ekler ama haritayı geri kaydırmaz.
         let old: Vec<_> = first.iter().copied().chain([Icon { kind: Kind::Remnant, x: 20.0, y: 280.0 }]).collect();
         let at = survey.offset;

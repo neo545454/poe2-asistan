@@ -23,6 +23,7 @@ mlua = { version = "0.12", features = ["luajit", "vendored"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 flate2 = "1"
 base64 = "0.22"
+png = "0.18"
 arboard = { version = "3", default-features = false }
 windows = { version = "0.61", features = [
   "Foundation_Collections",
@@ -36,6 +37,7 @@ windows = { version = "0.61", features = [
   "Win32_Graphics_Gdi",
   "Win32_System_DataExchange",
   "Win32_System_Registry",
+  "Win32_System_Threading",
   "Win32_UI_HiDpi",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Shell",

@@ -120,5 +120,8 @@ const data = {
   lines: [...unique.values()].sort((a, b) => known.shapes.has(shape(b[1])) - known.shapes.has(shape(a[1]))),
 };
 writeFileSync("public/data/client-tr.json", JSON.stringify(data));
+// Ekrandan okunan adlar için Rust tarafına yalnızca adlar gider.
+const names = (part) => Object.entries(part).map(([tr, en]) => [tr, Array.isArray(en) ? en[0] : en]);
+writeFileSync("src-tauri/src/names-tr.json", JSON.stringify({ items: names(data.bases), uniques: names(data.uniques), skills: names(data.skills) }));
 const many = (d) => Object.values(d).filter(Array.isArray).length;
 console.log(`${data.lines.length} satır (${missing} koşulu eşleşmeyen), ${Object.keys(data.bases).length} ad (${many(data.bases)} çok anlamlı), ${Object.keys(data.uniques).length} unique (${many(data.uniques)}), ${many(data.classes)} sınıf çok anlamlı`);

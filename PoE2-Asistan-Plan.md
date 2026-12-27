@@ -1,15 +1,16 @@
 # PoE2 Asistan: Proje Planı
 
 **Tarih:** 22 Aralık 2026 (güncelleme: 26 Aralık 2026)
-**Durum:** 1. aşama (0.1.0) ve 2. aşama (0.2.0) bitti. 3. aşama sürüyor. Son yayımlanan sürüm: 0.4.6 (27 Aralık 2026). Ayrıntı: [Nerede kaldık](#nerede-kaldık)
+**Durum:** 1. aşama (0.1.0) ve 2. aşama (0.2.0) bitti. 3. aşama sürüyor. Son yayımlanan sürüm: 0.4.7 (27 Aralık 2026). Ayrıntı: [Nerede kaldık](#nerede-kaldık)
 **Ad:** "PoE2 Asistan" geçici isim.
 
 ## Nerede kaldık
 
 **Sırada**
-1. 0.4.6 yayımlandı (27 Aralık 2026): oyun Türkçeyken Ctrl+D ve item'larda Ctrl+T, panonun kopyalamadan önce boşaltılması, "Yeniden hesapla" düğmesinde bölüm ve süre. Proje sahibi bunları oyunda denemeden yayımlattı; ilk bakılacak şey Türkçe oyunda Ctrl+D (rare, unique, büyülü item, gem). Sonra sırada Türkçe oyunda ekrandan okunan yerler var. Bir önceki sürüm 0.4.5 (26 Aralık 2026): rünü çok olan taş rotanın sonuna kalıyor, yan yana taşların panelleri karışmıyor, Ctrl+D önceki item'da takılı kalmıyor (proje sahibi düzeldiğini gördü; kesin sebep bulunamadı, tekrar ederse pencerede hata yazısı çıkar). Program içinden güncelleme 0.3.0'dan 0.4.0'a geçişte çalıştı; pencerenin güncellemeden sonra kendiliğinden açılması 0.4.4'e geçişte görülecek. Eski adresi arayan 0.1.0 ve 0.2.0 kendiliğinden güncellenemez, yeni sürüm bir kez elle kurulur.
-2. 0.4.6'nın oyunda denenmesi (proje sahibi): önerileri birlikte uygulama, "Pazarda ara", maliyet hesabı (sürerken Ctrl+D beklemeden çalışıyor mu, Lineage support fiyatı geliyor mu), Türkçe patch notları, üst çubuktaki tuş atama, "Karakterimi güncelle" (PoB2 açılıyor mu, kayıttan sonra karakter yenileniyor mu), pasif ağacından seçim, omen, waystone, tablet ve Atlas simgelerinde Ctrl+T. Kurulu program açıkken deneme sürümü açılmaz; önce o kapatılır
-3. Expedition rotasının ve yeni Ctrl+T çevirilerinin oyunda denenmesi (proje sahibi; bakılacaklar bu dosyanın sonunda)
+0. 0.4.7 yayımlandı (27 Aralık 2026): Expedition'da rota yerine taşların sırası, F5 ile harita okuma, ödül önerisi, waystone ve tablet rehberi, değerli unique işaretleri (giyilenler hariç), Türkçe oyunda ekrandan okunan yerler. Son hâli oyunda denenmeden yayımlandı; bakılacaklar dosyanın sonunda: [Waystone, tablet, rün birikmesi ve unique'ler](#waystone-tablet-rün-birikmesi-ve-uniqueler-27-aralık-2026-047)
+1. 0.4.6 yayımlandı (27 Aralık 2026): oyun Türkçeyken Ctrl+D ve item'larda Ctrl+T, panonun kopyalamadan önce boşaltılması, "Yeniden hesapla" düğmesinde bölüm ve süre. Proje sahibi bunları oyunda denemeden yayımlattı; ilk bakılacak şey Türkçe oyunda Ctrl+D (rare, unique, büyülü item, gem). Bir önceki sürüm 0.4.5 (26 Aralık 2026): rünü çok olan taş rotanın sonuna kalıyor, yan yana taşların panelleri karışmıyor, Ctrl+D önceki item'da takılı kalmıyor (proje sahibi düzeldiğini gördü; kesin sebep bulunamadı, tekrar ederse pencerede hata yazısı çıkar). Program içinden güncelleme 0.3.0'dan 0.4.0'a geçişte çalıştı; pencerenin güncellemeden sonra kendiliğinden açılması 0.4.4'e geçişte görülecek. Eski adresi arayan 0.1.0 ve 0.2.0 kendiliğinden güncellenemez, yeni sürüm bir kez elle kurulur.
+2. 0.4.7'nin oyunda denenmesi (proje sahibi): önerileri birlikte uygulama, "Pazarda ara", maliyet hesabı (sürerken Ctrl+D beklemeden çalışıyor mu, Lineage support fiyatı geliyor mu), Türkçe patch notları, üst çubuktaki tuş atama, "Karakterimi güncelle" (PoB2 açılıyor mu, kayıttan sonra karakter yenileniyor mu), pasif ağacından seçim, omen, waystone, tablet ve Atlas simgelerinde Ctrl+T. Kurulu program açıkken deneme sürümü açılmaz; önce o kapatılır
+3. Expedition taş sırasının ve yeni Ctrl+T çevirilerinin oyunda denenmesi (proje sahibi; bakılacaklar bu dosyanın sonunda)
 4. 3. aşamanın kalanı: internetteki güncel build'leri toplayıp geliştirme (önce otomatik okumaya izin veren kaynaklar belirlenecek), en iyi 3 build'in karşılaştırılması, item'larda "şart / iyi olur / fark etmez" tablosu
 
 **3. aşama** (sürüyor)
@@ -287,19 +288,15 @@ Her aşama sonunda çalışan bir sürüm teslim edilir. Sonraki aşamaya onayla
 
 ### Expedition rotası (26 Aralık 2026, 0.4.4)
 
-Expedition sekmesinden başlatılır. Tab haritasındaki işaretler ekran görüntüsünden tanınır (`mapicons.rs`), oyuncu yürüdükçe parçalar birleştirilir. Bulunan her işaretin çevresi görülünce "Harita okundu" yazar. Bütün remnant'lar rotaya girer; kullanıcı yalnızca istemediklerini F5 ile çıkarır, detonatörün üstünde F6 ile rotayı çizdirir; detonatör haritada bir kez gösterilir, F7 yerini değiştirir. Uzaklık oyunda ölçüldü, ama proje sahibi rotayı biraz uzun buldu: varsayılan, ölçülenin %92'si, sekmedeki sürgüyle değişir (ölçülen: uzaklık 149, patlama yarıçapı 48,5 piksel; koda gömülü, yalnızca tablet/Logbook artışı yazılır). Patlayıcı sayısı ekrandaki kutudan okunur ve haritada görülen en büyük sayı kullanılır (`route.rs`, `expedition.rs`). İstenmeyen remnant'lardan kaçılır. Tuşlar yalnızca harita okunurken çalışır; oyuna tuş gönderilmez. Duvarları gösteren mor çizgiler de okunur (`walls.rs`); mesafeler duvarın etrafından dolaşan yol boyunca ölçülür ve yol öyle çizilir. Patlamanın duvarın arkasına geçip geçmediği oyunda doğrulanmadı; geçtiği varsayılıyor.
+(Rota çizimi 0.4.7'de kaldırıldı; tuşların güncel hâli dosyanın sonunda, "Rota yerine sıra".) Expedition sekmesinden başlatılır. Tab haritasındaki işaretler ekran görüntüsünden tanınır (`mapicons.rs`), oyuncu yürüdükçe parçalar birleştirilir. Bulunan her işaretin çevresi görülünce "Harita okundu" yazar. Bütün remnant'lar rotaya girer; kullanıcı yalnızca istemediklerini F5 ile çıkarır, detonatörün üstünde F6 ile rotayı çizdirir; detonatör haritada bir kez gösterilir, F7 yerini değiştirir. Uzaklık oyunda ölçüldü, ama proje sahibi rotayı biraz uzun buldu: varsayılan, ölçülenin %92'si, sekmedeki sürgüyle değişir (ölçülen: uzaklık 149, patlama yarıçapı 48,5 piksel; koda gömülü, yalnızca tablet/Logbook artışı yazılır). Patlayıcı sayısı ekrandaki kutudan okunur ve haritada görülen en büyük sayı kullanılır (`route.rs`, `expedition.rs`). İstenmeyen remnant'lardan kaçılır. Tuşlar yalnızca harita okunurken çalışır; oyuna tuş gönderilmez. Duvarları gösteren mor çizgiler de okunur (`walls.rs`); mesafeler duvarın etrafından dolaşan yol boyunca ölçülür ve yol öyle çizilir. Patlamanın duvarın arkasına geçip geçmediği oyunda doğrulanmadı; geçtiği varsayılıyor.
 
 Oyunda denenmesi bekleniyor. Tahmin olanlar: mavi X işaretlerinin ne olduğu (sandık gibi sayılıyor), 1440 dışındaki ekran yükseklikleri. Uzaklık artışı yalnızca tablet ve Logbook'tan gelir; Atlas ağacında ve remnant'larda yoktur.
 
 Oyunda bakılacaklar (proje sahibi):
-1. Yürürken çizim haritayla birlikte kayıyor mu, takılıyor mu?
-2. Rota duvarın içinden geçiyor mu; açık bir geçidi kapalı sanıp boşuna uzatıyor mu?
-3. Her numaraya sırayla patlayıcı konabiliyor mu (menzil yetiyor mu)?
-4. Patlama ince bir duvarın arkasındaki remnant'ı alıyor mu?
-5. Patlayıcı sayısı doğru okunuyor mu?
-6. F5, F6, F7 ve F8 beklenen işi yapıyor mu; ayar değişince rota yenileniyor mu?
-7. Taşın panelini açınca haritada ✓ doğru taşın altında çıkıyor mu; panel çok yuvalıyken de sarı yuva doğru okunuyor mu?
-8. Uzaklık %92 iken patlayıcılar numaralara yetişiyor mu? Sürgü oynatılınca rota yenileniyor mu?
+1. Yürürken numaralar haritayla birlikte kayıyor mu, takılıyor mu?
+2. Harita okununca numaralar kendiliğinden çıkıyor mu, sıra mantıklı mı, taşlara o sırayla yetişiliyor mu?
+3. F5 okumayı başlatıyor mu, okunmuş haritada ikinci basışı istiyor mu? F7'den sonra sıra detonatörden başlıyor mu?
+4. Taşın panelini açınca haritada ✓ doğru taşın altında çıkıyor mu; panel çok yuvalıyken de sarı yuva doğru okunuyor mu?
 
 **Rünler (`runes.rs`):** Taşın sarı çerçeveli yuvasındaki rün, zincirde sonra patlayanların canavarlarına da geçer; aynı rün iki kez sayılmaz. Panel açılınca ödül adından rün dizisi bulunur (`rune-recipes.json`, poe2db, 301 tarif), sarı yuva görüntüden okunur. Taş, karakterin haritadaki yerinden (ekranın ortası, üstten 700 piksel) bulunur. Rota önce en çok taşı alır; sonra artan patlayıcıları sıraya harcar: Opulent (3), Power (3) ve Time (2) geçiren taşlar öne, çok rünlü taşlar sona. Öteki rünlerin payı 0,5'tir (0.4.4'te yoktu; o yüzden iyi rün geçiren taş olmayınca 7 rünlü taş ilk patlıyordu). Yan yana iki taşta panel, ödülleri okunmuş taşa uymuyorsa ötekine yazılır (0.4.5). Bu ağırlıklar ve rün için en çok 0,5 divine'lık ödülden vazgeçilmesi bizim seçimimizdir, ölçülmedi. Bond, Life ve tehlikeli rünler önerilmez. Bir ödül görüntüsündeki 11 satırın hepsi doğru okundu; taşın haritada bulunması oyunda denenmedi. Kaynaklar rünün hangi sırayla geçtiği dışında ayrıntılarda çelişiyor.
 
@@ -312,3 +309,29 @@ PoE2 1.0'da resmî Türkçe geldi; oyun Türkçeyken kopyalanan item da Türkçe
 ### Denemeler ve terim kutuları (26 Aralık 2026, 0.4.4)
 
 Ctrl+T artık Sekhemas oda kartlarını, Boon, Affliction ve Trial of Chaos özelliklerini (`trials-tr.json`: 216 kayıt, 550 cümle) ve Alt ile açılan terim kutularını (`terms-tr.json`: 904 terim, 1716 paragraf) çevirir. Kutular `keywords.ts` içinde adından ve açıklamasından tanınır, asıl kartın altına eklenir. Escape Trial oda kartı gerçek ekran görüntüsüyle denendi, üç satırı da çevrildi. Terim kutuları yalnızca taklit ekranla denendi; gerçek bir Alt görüntüsü bekleniyor. Item'larda metin oyundan kopyalanır, altına eklenecek terim kutuları ekrandan okunur. Açıklama tuşu Alt basılıyken de çalışır (Ctrl+Alt+T).
+
+### Waystone, tablet, rün birikmesi ve unique'ler (27 Aralık 2026, 0.4.7)
+
+**Rehber** (`src/core/expedition-guide.ts`, `src/ui/guide.ts`): proje sahibi istedi. Önerilen özellikler ve hazır aramalar burada durur; yeni yamada önce bu dosyaya bakılır.
+- Waystone: T15, sırayla Canavar Etkinliği, Canavar Nadirliği, Item Nadirliği (30/30/20, güçlüsü 40/40/30). Etkinliğin ilk sırada olmasında kaynaklar aynı görüşte; sürü büyüklüğünde değil.
+- Tablet: ek Verisium taşı, onunla birlikte ek rün; logbook için logbook miktarı ve Runic Monster işareti. Yalnızca 10 kullanımı duranlar aranır, çünkü en ucuz ilanların çoğunda 3-6 kullanım kalmış.
+- 27 Aralık fiyatları (10 kullanımlık, en ucuz): ek taş 29 chaos, ek taş ve ek rün 11 divine, logbook 1-2 exalted. Bunlar hızla değişir, programa yazılmadı.
+- Kaynaklar: 0.5.5, 1.0 ve 1.0.1 yama notları, Maxroll (1.0), AOEAH, MMOSO, ExpCarry (0.5.5). Tablet biriktirme kuralı 0.5.5 notlarından; sonraki notlarda değiştiği yazmıyor.
+
+**Rünlerin birikmesi** (`runes.rs`, `route.rs`): proje sahibi en önemli şeyin bu olduğunu söyledi. Taşın kazancı = dalga sayısı x (kendi rünleri + önceki taşlardan geçen farklı rünler) x (önceki her taş için +%50 nadirlik); Power varsa ayrıca 1,5 kat. Aynı rün iki kez sayılmaz. Bir taşta iki sarı rün olabiliyor (oyundan görüldü), hepsi okunur. +%50 AOEAH'nin rehberinden; rünlerin ağırlıkları (Opulent ve Power 3, Time 2, Oath 1,5, Bond ve Death 0,8, Wisdom 0,3) resmî değil, kaynaklardaki sıralamadan çıkarılmış tahminlerdir. Öteki bütün rünler 0: poe2db'ye göre yalnızca zorluk katarlar (Earth dikit, Sky hortum çıkarır). Önce onlara da puan veriliyordu; bu yüzden Earth geçiren 2,9 exalted'lık Regal Orb, 7,4'lük Glassblower's Bauble yerine önerilmişti.
+
+**Rotanın yanıp sönmesi:** rota penceresi programın okuduğu görüntüye de giriyor, numaralar taşları kapatınca harita tanınmıyor. İlk düzeltme işlemedi: Windows, ekran görüntüsünden gizlemeyi tıklama geçiren pencerede reddediyor (hata 8). Artık gizleme önce isteniyor; ayrı bir test penceresinde gerçekten gizlediği görüldü, programda ve oyunda henüz doğrulanmadı. Oyuncunun aldığı ekran görüntülerinde de rota görünmez; görünüyorsa gizleme çalışmıyordur.
+
+**Ödül önerisi** (`runes::choose`): önerilen ödül panelde yeşil ★ ile, rota çizilince taşın altında yazar. Bütün taşlar birlikte değerlendirilir: ödüllerin fiyatı + dalga, rün ve nadirlik kazancı. Kazancın divine karşılığı (`DIVINE` = 0,01) rehberlerdeki "başta geçen Opulent 6 rünlü taşa yaklaşık 1 divine getirir" sözünden çıkarılmış tahmindir.
+
+**Rota yerine sıra** (27 Aralık 2026): proje sahibi rotayı kendisi çiziyor; haritada yalnızca taşların yanında patlatma sırası (1, 2, 3...), seçilecek ödül ve detonatör gösterilir. Sıra yine `route.rs`'in duvarlara ve menzile uyan rotasından gelir, rota çizilmez. Rotaya çizim olarak geri dönülmesin. Aynı gün yer çıkarma (F5), rota çizme (F6) ve sıfırlama (F8) tuşları kaldırıldı: F5 haritayı okur (okunmuş harita varsa ikinci basış ister), sıra kendiliğinden hesaplanır ve yeni panel okundukça yenilenir. F7 ile detonatör gösterilmezse her taştan başlamak denenir, en çok kazandıran alınır (`Task::from_any_stone`). Yukarıdaki F5/F6/F8 anlatımları eskidir.
+
+**Beyaz çizgili haritalar** (`walls.rs`): duvar bulma yalnızca mor çizgileri tanıyordu, bazı haritaların çizgisi ince ve beyaz olduğu için rota dağların içinden geçiyordu. Artık iki renk ayrı toplanır, hangisi çoksa o kullanılır. Beyaz çizgi genişletilmez (dar geçitler kapanıyordu) ve haritanın dışı duvar sayılır. Proje sahibinin elle temizlenmiş ekran görüntüsünde 24 yol parçasının 23'ü duvara değmedi, kalan biri incelenmedi; gerçek oyunda henüz denenmedi.
+
+**Unique işaretleri** (`uniques.rs`, `icons.rs`, `labels.rs`): fiyatlar ve simgeler poe.ninja'dan. Simge eşleştirme yapay ekranlarda 86 değerli item'ın 85'ini buldu, yanlış işaret çıkmadı. Gerçek envanter, Tribute ve yerdeki etiketlerle ayarlanması gerekiyor.
+
+**Oyunda bakılacaklar**
+- Tab haritasında numaralar yanıp sönmeden duruyor mu, okunuyor mu
+- İki sarı rünlü taşın paneli açılınca ikisi de okunuyor mu
+- Rehberden waystone ve tablet arama, ilana tıklayınca sitenin açılması
+- Unique: yerde, envanterde ve Tribute'ta fiyat yazıyor mu, giyilende yazmıyor mu (kullanıcı istemedi; `uniques.rs` içindeki `worn` paneldeki yere bakar, gerçek envanter görüntüsüyle ayarlanmadı), yanlış yere yazıyor mu

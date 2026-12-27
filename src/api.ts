@@ -15,38 +15,36 @@ export interface Settings {
   popup_size: number;
   /** Kalguuran Expedition ödüllerinin fiyatları panelin yanına yazılsın mı? */
   reward_prices: boolean;
+  /** Ekranda görünen değerli unique'ler işaretlensin mi ve en az kaç exalted ederse? */
+  unique_prices: boolean;
+  unique_least: number;
   /** Expedition rotasının tuşları */
-  mark_hotkey: string;
-  route_hotkey: string;
+  survey_hotkey: string;
   detonator_hotkey: string;
-  reset_hotkey: string;
   /** Tablet ya da Logbook'tan gelen yüzde uzaklık artışı */
   route_bonus: number;
   /** Patlayıcı uzaklığı, oyunda ölçülenin yüzdesi */
   route_reach: number;
   /** Tablet ya da Logbook'tan gelen yüzde patlama yarıçapı artışı */
   route_radius_bonus: number;
-  /** Ekrandan okunamazsa kullanılacak patlayıcı sayısı */
-  route_count: number;
 }
 export interface PopupContent { mode: "price" | "translate"; text: string | null; screens: ScreenLine[][]; cursor: [x: number, y: number] }
 /** `amount` okunamadıysa null olur ve değer tek tanesinindir. Fiyat bilinmiyorsa `exalted` null olur; `pending`: skill fiyatının arama sırası, 0 şu an aranıyor. */
-export interface RewardRow { y: number; amount: number | null; exalted: number | null; divine: number | null; thin: boolean; pending: number | null }
+export interface RewardRow { y: number; amount: number | null; exalted: number | null; divine: number | null; thin: boolean; pending: number | null; pick: boolean }
 export interface RewardPrices { rows: RewardRow[]; font: number; left: boolean }
-/** Expedition rotası; yerlere "route-move" ile gelen kayma eklenince ekran pikseli çıkar. `skipped`: istenmeyen; `risky`: istenmeyen bir remnant'ı da patlatan patlayıcıların sırası */
+/** Ekrandaki değerli unique. `more`: başka hâli daha pahalı; `choices`: tanımlanmamış item kaç unique'ten biri olabilir (belliyse 1), o zaman fiyat en pahalısınındır */
+export interface UniqueMark { x: number; y: number; w: number; h: number; ground: boolean; name: string; divine: number; exalted: number; more: boolean; thin: boolean; choices: number }
+export interface UniqueMarks { marks: UniqueMark[]; font: number }
+/** Expedition taşlarının sırası; yerlere "route-move" ile gelen kayma eklenince ekran pikseli çıkar. */
 export interface RouteDrawing {
   scale: number;
-  /** `read`: rünleri okundu; `pick`: seçilecek ödül ve sonraki taşlara geçireceği rün */
-  marks: Array<{ x: number; y: number; out: boolean; skipped: boolean; read: boolean; pick: [reward: string, rune: string | null] | null }>;
+  /** `order`: patlatma sırası, 1'den; `read`: rünleri okundu; `pick`: seçilecek ödül ve sonraki taşlara geçireceği rün */
+  marks: Array<{ x: number; y: number; order: number | null; out: boolean; read: boolean; pick: [reward: string, rune: string | null] | null }>;
   start: [number, number] | null;
-  route: Array<[number, number]>;
-  /** Detonatörden son patlayıcıya, duvarların etrafından dolaşan çizgi */
-  path: Array<[number, number]>;
-  risky: number[];
   note: { id: number; key: string; vars: Record<string, string | number> | null } | null;
 }
-/** Expedition sekmesindeki durum. `route`: rotadaki patlayıcı sayısı, rota yoksa 0. `count`: ekranda okunan patlayıcı sayısı, okunmadıysa 0 */
-export interface SurveyStatus { active: boolean; visible: boolean; percent: number; remnants: number; flags: number; chests: number; skipped: number; stones: number; route: number; count: number }
+/** Expedition sekmesindeki durum. `route`: sırası belli olan taşlar, sıra yoksa 0. `count`: ekranda okunan patlayıcı sayısı, okunmadıysa 0 */
+export interface SurveyStatus { active: boolean; visible: boolean; percent: number; remnants: number; flags: number; chests: number; stones: number; route: number; count: number }
 export type TradeError =
   | { kind: "rate_limit"; seconds: number }
   | { kind: "network" | "site"; message: string };
@@ -58,7 +56,12 @@ export interface Listing {
     price?: { amount: number; currency: string } | null;
     account: { name: string; online?: unknown };
   };
-  item: { name?: string; typeLine?: string; ilvl?: number };
+  item: {
+    name?: string; typeLine?: string; ilvl?: number;
+    properties?: Array<{ name: string; values: Array<[string, number]> }>;
+    implicitMods?: Array<string | { description: string }>;
+    explicitMods?: Array<string | { description: string }>;
+  };
 }
 export interface ExchangeResult {
   id: string;
@@ -157,7 +160,6 @@ export const api = {
   settings: () => invoke<Settings>("get_settings"),
   save: (settings: Settings) => invoke<void>("save_settings", { settings }),
   survey: (start: boolean) => invoke<void>("survey", { start }),
-  resetRoute: () => invoke<void>("reset_route"),
   surveyStatus: () => invoke<SurveyStatus>("survey_status"),
   leagues: () => invoke<{ result: Array<{ id: string; realm: string }> }>("get_leagues"),
   search: (league: string, body: unknown) => invoke<SearchResult>("trade_search", { league, body }),

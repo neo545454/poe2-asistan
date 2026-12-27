@@ -1,12 +1,12 @@
-//! Expedition rotası: Tab haritasında fareyle istenmeyen yerler çıkarılır; kalan remnant'lar için patlayıcıların sırasını haritanın üstüne çizer.
+//! Expedition: Tab haritasını okur ve remnant'ların patlatılma sırasını yanlarına yazar.
 //! Yalnızca ekrana bakar; oyuna tuş göndermez, oyunun belleğini okumaz.
 
 use crate::{
     game,
     league::{self, Shot},
-    mapicons::{self, Kind, Survey},
+    mapicons::{self, Survey},
     rewards,
-    route::Input,
+    route::{Input, Route},
     runes::{self, Inspected},
     settings::Settings,
     walls::{self, Walls},
@@ -47,18 +47,37 @@ const FORGET: Duration = Duration::from_secs(30 * 60);
 const FULL: Duration = Duration::from_millis(1200);
 /// Harita tamamen okunduktan sonraki aralık.
 const FULL_READ: Duration = Duration::from_secs(8);
+/// Harita tanınamayınca çizim bu kadar süre yerinde kalır; tek kaçan görüntü rotayı yakıp söndürmez.
+const HOLD: Duration = Duration::from_millis(450);
+/// Harita kaybolduktan sonra bu süre boyunca sık aranır.
+const SEEK: Duration = Duration::from_secs(4);
+/// Okunmuş haritayı silip baştan başlamak için kısayola bu süre içinde yeniden basılır.
+const AGAIN: Duration = Duration::from_secs(7);
+/// Patlayıcı sayısı okunamadıysa bütün taşlara yeter sayılır.
+const PLENTY: usize = 40;
+/// Detonatör bilinmezken başlangıç denemelerinin süresi.
+const TRY: Duration = Duration::from_secs(3);
+
+/// Bir sonraki bakışa kadar beklenecek süre (ms). `seen`: haritanın son tanındığı andan, `moved`: son kaydığı andan beri geçen süre.
+fn pause(matched: bool, seen: Duration, moved: Duration) -> u64 {
+    match matched {
+        true if moved < Duration::from_millis(600) => 1,
+        true => 50,
+        false if seen < HOLD => 20,
+        false if seen < SEEK => 200,
+        false => 700,
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
     /// Haritayı okumaya baştan başlar.
     Start,
     Stop,
-    Mark,
-    Route,
-    /// Detonatörün yerini fareyle değiştirir.
+    /// Kısayoldan başlatma; okunmuş harita varsa ikinci basışı bekler.
+    Read,
+    /// Fareyle detonatörün yerini gösterir.
     Detonator,
-    /// Seçimleri, detonatörü ve rotayı siler; okunan harita kalır.
-    Reset,
 }
 
 /// Ana penceredeki Expedition sekmesinin gösterdiği durum.
@@ -71,11 +90,9 @@ pub struct Status {
     remnants: usize,
     flags: usize,
     chests: usize,
-    /// Kullanıcının istemedikleri.
-    skipped: usize,
     /// Rünleri okunan taşlar.
     stones: usize,
-    /// Rotadaki patlayıcı sayısı; rota yoksa 0.
+    /// Sırası belli olan taşlar; sıra çıkarılmadıysa 0.
     route: usize,
     /// Ekranda okunan patlayıcı sayısı; henüz okunmadıysa 0.
     count: usize,
@@ -85,10 +102,10 @@ pub struct Status {
 struct Mark {
     x: f32,
     y: f32,
-    /// Patlayıcı yetmediği için rotanın dışında kaldı.
+    /// Patlatma sırası, 1'den.
+    order: Option<usize>,
+    /// Patlayıcı yetmediği için sıranın dışında kaldı.
     out: bool,
-    /// Kullanıcı istemiyor.
-    skipped: bool,
     /// Rünleri okundu.
     read: bool,
     /// Seçilecek ödül ve sonrakilere geçireceği rün.
@@ -102,9 +119,6 @@ struct Drawing {
     offset: (f32, f32),
     marks: Vec<Mark>,
     start: Option<(f32, f32)>,
-    route: Vec<(f32, f32)>,
-    path: Vec<(f32, f32)>,
-    risky: Vec<usize>,
     note: Option<Note>,
 }
 
@@ -120,19 +134,26 @@ struct Scan {
     /// Hangi harita için başlatıldığı; bu arada baştan başlandıysa atılır.
     map: u32,
     icons: Vec<mapicons::Icon>,
-    lines: Vec<(f32, f32)>,
+    lines: walls::Lines,
     count: Option<usize>,
 }
 
-/// Hesaplanmış rota; yerler `Survey`'in ilk görüntüsüne göredir.
+/// Taşta seçilecek ödül ve sonrakilere geçireceği iyi rünler.
+#[derive(Clone, Debug, PartialEq)]
+struct Pick {
+    name: String,
+    amount: u32,
+    gives: Vec<String>,
+}
+
+/// Taşların patlatılma sırası; yerler `Survey`'in ilk görüntüsüne göredir. Sıra, patlayıcıların yetişeceği bir rotadan
+/// çıkarılır ama rota çizilmez: proje sahibi patlayıcıları kendisi diziyor.
 struct Planned {
-    points: Vec<(f32, f32)>,
-    /// Duvarların etrafından dolaşan yol.
-    path: Vec<(f32, f32)>,
-    risky: Vec<usize>,
     out: Vec<(f32, f32)>,
+    /// Taşların yeri ve onları patlatan patlayıcının sırası; önce patlayan başta.
+    hits: Vec<((f32, f32), usize)>,
     /// Rünleri okunan taşların yeri ve seçilecek ödülü.
-    picks: Vec<((f32, f32), (String, Option<String>))>,
+    picks: Vec<((f32, f32), Pick)>,
 }
 
 #[derive(Default)]
@@ -140,16 +161,14 @@ struct Plan {
     survey: Survey,
     walls: Walls,
     route: Option<Planned>,
-    /// Detonatörün yeri; bu haritada bir kez gösterilir.
+    /// Detonatörün yeri; gösterilmediyse sıra en iyi taştan başlar.
     start: Option<(f32, f32)>,
     /// Bu haritada görülen en büyük patlayıcı sayısı; patlayıcılar konuldukça ekrandaki sayı düşer.
     total: usize,
-    /// Son rotanın hesaplandığı ayarlar.
-    used: Option<[u32; 4]>,
+    /// Son sıranın neye göre hesaplandığı.
+    used: Option<Basis>,
     /// Ekranda son okunan sayı.
     last: Option<usize>,
-    /// Harita eskisiyle eşleşmedi; hemen ardından ikinci basış yeni haritayı başlatır.
-    unmatched: Option<Instant>,
     /// "Harita okundu" yazıldı.
     read: bool,
     /// Karakterin son saniyelerde haritada bulunduğu yerler.
@@ -160,11 +179,66 @@ struct Plan {
     lost: bool,
 }
 
+/// Sırayı etkileyen her şey; değişince sıra yeniden hesaplanır.
+#[derive(Clone, Debug, PartialEq)]
+struct Basis {
+    numbers: [u32; 3],
+    start: Option<(f32, f32)>,
+    count: usize,
+    read: bool,
+    worth: Vec<runes::Worth>,
+}
+
+/// Arka planda hesaplanacak sıra.
+struct Task {
+    basis: Basis,
+    input: Input,
+    /// Taşların haritadaki yerleri, `input.targets` sırasıyla.
+    stones: Vec<(f32, f32)>,
+}
+
+impl Task {
+    fn run(mut self) -> (Basis, Planned, Route) {
+        let found = if self.basis.start.is_some() { self.input.solve() } else { self.from_any_stone() };
+        let mut hits: Vec<_> = found.hits.iter().enumerate().filter_map(|(i, hit)| Some((self.stones[i], (*hit)?))).collect();
+        hits.sort_by_key(|(_, hit)| *hit);
+        let out = found.left_out.iter().map(|i| self.stones[*i]).collect();
+        (self.basis, Planned { hits, out, picks: vec![] }, found)
+    }
+
+    /// Detonatörün yeri bilinmezken: her taştan başlamayı dener, en çok kazandıranı alır.
+    fn from_any_stone(&mut self) -> Route {
+        let begun = Instant::now();
+        let mut starts: Vec<_> = self.input.targets.iter().map(|t| t.0).collect();
+        let n = starts.len().max(1) as f64;
+        let middle = (starts.iter().map(|p| p.0).sum::<f64>() / n, starts.iter().map(|p| p.1).sum::<f64>() / n);
+        // Süre yetmezse kenardaki taşlar denenmiş olsun.
+        starts.sort_by(|a, b| (b.0 - middle.0).hypot(b.1 - middle.1).total_cmp(&(a.0 - middle.0).hypot(a.1 - middle.1)));
+        let mut best: Option<(f64, Route)> = None;
+        for start in starts {
+            if best.is_some() && begun.elapsed() > TRY {
+                break;
+            }
+            self.input.start = start;
+            let route = self.input.solve();
+            let gain = self.input.gain(&route.hits);
+            let better = best.as_ref().is_none_or(|(most, old)| {
+                let left = route.left_out.len().cmp(&old.left_out.len());
+                left.then(most.total_cmp(&gain)).then(route.points.len().cmp(&old.points.len())).is_lt()
+            });
+            if better {
+                best = Some((gain, route));
+            }
+        }
+        best.map(|b| b.1).unwrap_or_default()
+    }
+}
+
 impl Plan {
-    /// Paneli açılan taşı haritada bulur ve rünlerini ona yazar. Bildirim ve rotanın yenilenmesi gerekip gerekmediği döner.
-    fn inspect(&mut self, seen: &Inspected, here: Option<(f32, f32)>) -> (Option<&'static str>, bool) {
+    /// Paneli açılan taşı haritada bulur ve rünlerini ona yazar. Ekrana yazılacak bildirim döner.
+    fn inspect(&mut self, seen: &Inspected, here: Option<(f32, f32)>) -> Option<&'static str> {
         if seen.stone.choices.is_empty() {
-            return (None, false);
+            return None;
         }
         if self.panel != Some(seen.since) {
             (self.panel, self.beside, self.lost) = (Some(seen.since), None, false);
@@ -186,15 +260,35 @@ impl Plan {
         let Some(place) = self.beside.and_then(|i| self.survey.places.get_mut(i)) else {
             let late = seen.closed.is_some_and(|c| c.elapsed() > AFTER) && !self.lost;
             self.lost |= late;
-            return (late.then_some("routeStoneLost"), false);
+            return late.then_some("routeStoneLost");
         };
         if place.stone.as_ref() == Some(&seen.stone) {
-            return (None, false);
+            return None;
         }
         let before = place.stone.replace(seen.stone.clone());
         // Fiyatlar tek tek geldikçe rota boşuna yeniden hesaplanmasın.
-        let same = before.is_some_and(|b| b.worth() == seen.stone.worth() && b.pick(|_| true) == seen.stone.pick(|_| true) && b.pick(|_| false) == seen.stone.pick(|_| false));
-        (first.then_some("routeStone"), !same && self.route.is_some())
+        let same = before.is_some_and(|b| b.worth() == seen.stone.worth());
+        if same {
+            self.repick();
+        }
+        first.then_some("routeStone")
+    }
+
+    /// Rota değişmeden, yeni bilinen fiyatlarla ödül önerilerini yeniler.
+    fn repick(&mut self) {
+        let stone = |at: &(f32, f32)| self.survey.places.iter().find(|p| (p.icon.x, p.icon.y) == *at).and_then(|p| p.stone.as_ref());
+        let Some(route) = &self.route else { return };
+        let new = picks(&route.hits.iter().map(|(at, hit)| (*at, *hit, stone(at))).collect::<Vec<_>>());
+        if let Some(route) = &mut self.route {
+            route.picks = new;
+        }
+    }
+
+    /// Paneli açık olan taşta önerilen ödül. Rota çizilmediyse ya da taş rotada değilse yalnızca kendisine bakılır.
+    fn advice(&self, seen: &runes::Stone) -> Option<(String, u32)> {
+        let place = self.beside.and_then(|i| self.survey.places.get(i)).map(|p| (p.icon.x, p.icon.y));
+        let planned = self.route.as_ref().and_then(|r| r.picks.iter().find(|(at, _)| Some(*at) == place)).map(|(_, p)| (p.name.clone(), p.amount));
+        planned.or_else(|| seen.alone().map(|c| (c.name.clone(), c.amount)))
     }
 
     fn stones(&self) -> usize {
@@ -207,35 +301,62 @@ impl Plan {
         Drawing {
             scale,
             offset: on_screen(self.survey.offset),
-            marks: self.survey.wanted(true).chain(self.survey.skipped()).map(|p| {
+            marks: self.survey.wanted(true).map(|p| {
                 let (x, y) = on_screen((p.icon.x, p.icon.y));
                 let at = (p.icon.x, p.icon.y);
-                let pick = self.route.as_ref().and_then(|r| r.picks.iter().find(|(place, _)| *place == at)).map(|(_, pick)| pick.clone());
-                Mark { x, y, out: out(at), skipped: p.skipped, read: p.stone.is_some(), pick }
+                let pick = self.route.as_ref().and_then(|r| r.picks.iter().find(|(place, _)| *place == at)).map(|(_, pick)| {
+                    let name = if pick.amount > 1 { format!("{}x {}", pick.amount, pick.name) } else { pick.name.clone() };
+                    (name, (!pick.gives.is_empty()).then(|| pick.gives.join(" + ")))
+                });
+                let order = self.route.as_ref().and_then(|r| r.hits.iter().position(|(place, _)| *place == at)).map(|i| i + 1);
+                Mark { x, y, order, out: out(at), read: p.stone.is_some(), pick }
             }).collect(),
             start: self.start.map(on_screen),
-            route: self.route.iter().flat_map(|r| &r.points).map(|p| on_screen(*p)).collect(),
-            path: self.route.iter().flat_map(|r| &r.path).map(|p| on_screen(*p)).collect(),
-            risky: self.route.as_ref().map(|r| r.risky.clone()).unwrap_or_default(),
             note,
         }
     }
 
-    /// Rotayı ayarlardaki değerlerle hesaplar; ekrana yazılacak bildirimi döndürür.
-    fn draw_route(&mut self, start: (f32, f32), settings: &Settings) -> (&'static str, Value) {
-        self.used = Some(numbers(settings));
-        match self.count(settings.route_count as usize) {
-            Ok(count) => {
-                let more = |percent: u32| 1.0 + percent as f64 / 100.0;
-                self.solve(start, REACH * settings.route_reach as f64 / 100.0 * more(settings.route_bonus), RADIUS * more(settings.route_radius_bonus), count)
-            }
-            Err(why) => (why, Value::Null),
+    /// Bir şey değiştiyse hesaplanacak yeni sıra. Harita okunmadan, ancak bir taşın rünleri okunduysa sıralanır.
+    fn task(&self, settings: &Settings) -> Option<Task> {
+        if !self.read && self.route.is_none() && self.start.is_none() && self.stones() == 0 {
+            return None;
         }
+        let flat = |(x, y): (f32, f32)| (x as f64, y as f64 / TILT);
+        let at = |p: &mapicons::Place| (p.icon.x, p.icon.y);
+        let worth: Vec<_> = self.survey.wanted(true).map(|p| p.stone.as_ref().map_or(runes::UNREAD, |s| s.worth())).collect();
+        let basis = Basis { numbers: numbers(settings), start: self.start, count: self.count().unwrap_or(PLENTY), read: self.read, worth };
+        if basis.worth.is_empty() || self.used.as_ref() == Some(&basis) {
+            return None;
+        }
+        let stones: Vec<_> = self.survey.wanted(true).map(at).collect();
+        let known: Vec<_> = self.survey.places.iter().map(at).chain(self.start).map(flat).collect();
+        let more = |percent: u32| 1.0 + percent as f64 / 100.0;
+        let input = Input {
+            start: self.start.map_or((0.0, 0.0), flat),
+            range: REACH * settings.route_reach as f64 / 100.0 * more(settings.route_bonus),
+            radius: RADIUS * more(settings.route_radius_bonus),
+            count: basis.count,
+            targets: stones.iter().map(|p| (flat(*p), true)).collect(),
+            worth: if self.stones() > 0 { basis.worth.clone() } else { vec![] },
+            bonus: self.survey.wanted(false).map(|p| flat(at(p))).collect(),
+            avoid: vec![],
+            walls: self.walls.grid(&known),
+        };
+        Some(Task { basis, input, stones })
     }
 
-    fn reset(&mut self) {
-        self.survey.keep_all();
-        (self.route, self.start, self.total, self.last) = (None, None, 0, None);
+    /// Hesaplanan sırayı alır; ekrana yazılacak bildirimi döndürür. Kendiliğinden yenilenen sıra için bildirim yazılmaz.
+    fn take(&mut self, basis: Basis, route: Planned) -> Option<(&'static str, Value)> {
+        let told = self.route.is_none() || self.used.as_ref().is_some_and(|u| u.start != basis.start);
+        let vars = json!({ "n": route.hits.len(), "out": route.out.len() });
+        let key = match (route.out.is_empty(), basis.start) {
+            (false, _) => "routeLeftOut",
+            (_, None) => "routeReadyFree",
+            _ => "routeReady",
+        };
+        (self.used, self.route) = (Some(basis), Some(route));
+        self.repick();
+        told.then_some((key, vars))
     }
 
     /// Bir sayıya ancak art arda iki kez okununca güvenilir.
@@ -248,76 +369,32 @@ impl Plan {
         }
     }
 
-    /// Rotada kullanılacak patlayıcı sayısı ya da neden bilinmediği. `fallback`: ayarlardaki sayı, yoksa 0.
-    fn count(&self, fallback: usize) -> Result<usize, &'static str> {
-        match (self.total.max(self.last.unwrap_or(0)), self.last) {
-            (0, Some(_)) => Err("routeNoneLeft"),
-            (0, None) if fallback == 0 => Err("routeNoCount"),
-            (0, None) => Ok(fallback),
-            (count, _) => Ok(count),
-        }
-    }
-
-    fn solve(&mut self, start: (f32, f32), range: f64, radius: f64, count: usize) -> (&'static str, Value) {
-        let flat = |(x, y): (f32, f32)| (x as f64, y as f64 / TILT);
-        let at = |p: &mapicons::Place| (p.icon.x, p.icon.y);
-        let wanted: Vec<_> = self.survey.wanted(true).map(at).collect();
-        let stones: Vec<_> = self.survey.wanted(true).map(|p| p.stone.clone()).collect();
-        let known: Vec<_> = self.survey.places.iter().map(|p| flat(at(p))).chain([flat(start)]).collect();
-        let found = Input {
-            start: flat(start),
-            range,
-            radius,
-            count,
-            targets: wanted.iter().map(|p| (flat(*p), true)).collect(),
-            worth: if stones.iter().any(Option::is_some) { stones.iter().map(|s| s.as_ref().map_or(UNREAD, |s| s.worth())).collect() } else { vec![] },
-            bonus: self.survey.wanted(false).map(|p| flat(at(p))).collect(),
-            avoid: self.survey.skipped().filter(|p| p.icon.kind == Kind::Remnant).map(|p| flat(at(p))).collect(),
-            walls: self.walls.grid(&known),
-        }
-        .solve();
-        let vars = json!({ "n": found.points.len(), "c": count, "out": found.left_out.len(), "risky": found.risky.len() });
-        let key = match (found.left_out.is_empty(), found.risky.is_empty()) {
-            (false, _) => "routeLeftOut",
-            (_, false) => "routeRisky",
-            _ => "routeReady",
-        };
-        let on_map = |p: &(f64, f64)| (p.0 as f32, (p.1 * TILT) as f32);
-        self.route = Some(Planned {
-            points: found.points.iter().map(on_map).collect(),
-            path: found.path.iter().map(on_map).collect(),
-            risky: found.risky,
-            out: found.left_out.iter().map(|i| wanted[*i]).collect(),
-            picks: picks(&stones, &found.hits).into_iter().map(|(i, pick)| (wanted[i], pick)).collect(),
-        });
-        (key, vars)
+    /// Haritadaki patlayıcı sayısı; okunmadıysa boş.
+    fn count(&self) -> Option<usize> {
+        Some(self.total.max(self.last.unwrap_or(0))).filter(|n| *n > 0)
     }
 }
 
-/// Paneli açılmamış taşın dalgaları bilinmez; ortalama sayılır.
-const UNREAD: runes::Worth = runes::Worth { waves: 3.0, gives: None };
-
-/// Rotadaki taşlarda seçilecek ödüller: iyi bir rün, sonrasında taş kaldıysa ve daha önce geçirilmediyse geçirilir.
-fn picks(stones: &[Option<runes::Stone>], hits: &[Option<usize>]) -> Vec<(usize, (String, Option<String>))> {
-    let mut order: Vec<usize> = (0..stones.len()).filter(|i| hits[*i].is_some()).collect();
-    order.sort_by_key(|i| hits[*i]);
-    let last = order.last().and_then(|i| hits[*i]);
-    let mut passed = Vec::new();
+/// Rotadaki okunmuş taşlarda seçilecek ödüller; geçirdiği iyi rün, sonrasında taş kaldıysa ve daha önce geçirilmediyse yazılır.
+fn picks(line: &[((f32, f32), usize, Option<&runes::Stone>)]) -> Vec<((f32, f32), Pick)> {
+    let chosen = runes::choose(&line.iter().map(|(_, hit, stone)| (*hit, *stone)).collect::<Vec<_>>());
+    let mut order: Vec<usize> = (0..line.len()).collect();
+    order.sort_by_key(|i| line[*i].1);
+    let last = order.last().map(|i| line[*i].1);
+    let mut passed: Vec<&str> = Vec::new();
     let mut all = Vec::new();
     for i in order {
-        let more = hits[i] < last;
-        let Some(choice) = stones[i].as_ref().and_then(|s| s.pick(|good| more && !passed.contains(&good))) else { continue };
-        let gives = choice.good().filter(|good| more && !passed.contains(good));
-        passed.extend(gives);
-        let name = if choice.amount > 1 { format!("{}x {}", choice.amount, choice.name) } else { choice.name.clone() };
-        all.push((i, (name, gives.and(choice.gives.clone()))));
+        let Some(choice) = chosen[i] else { continue };
+        let gives: Vec<&str> = choice.good().filter(|good| Some(line[i].1) < last && !passed.contains(good)).collect();
+        passed.extend(&gives);
+        all.push((line[i].0, Pick { name: choice.name.clone(), amount: choice.amount, gives: gives.iter().map(|g| g.to_string()).collect() }));
     }
     all
 }
 
-/// Rotayı etkileyen ayarlar.
-fn numbers(s: &Settings) -> [u32; 4] {
-    [s.route_reach, s.route_bonus, s.route_radius_bonus, s.route_count]
+/// Sırayı etkileyen ayarlar.
+fn numbers(s: &Settings) -> [u32; 3] {
+    [s.route_reach, s.route_bonus, s.route_radius_bonus]
 }
 
 /// Tab haritasının işaretleri: küçük haritadakiler atılır. `width`: ekranın genişliği, işaretlerin ölçüsüyle.
@@ -380,8 +457,10 @@ fn number(text: &str, doubled: bool) -> Option<usize> {
 
 pub fn watch(handle: AppHandle, actions: Receiver<Action>) {
     let Some(window) = handle.get_webview_window("route") else { return };
-    let _ = window.set_ignore_cursor_events(true);
     let Ok(hwnd) = window.hwnd().map(|h| h.0 as usize) else { return };
+    // Çizdiğimiz numaralar taşların üstünü kapatır; ekran görüntüsüne girerlerse harita tanınmaz olur.
+    game::hide_from_capture(hwnd as _);
+    let _ = window.set_ignore_cursor_events(true);
     let mut plan = Plan::default();
     let mut shown: Option<(game::Rect, Drawing)> = None;
     let (mut note, mut noted) = (None::<Note>, Instant::now());
@@ -390,27 +469,34 @@ pub fn watch(handle: AppHandle, actions: Receiver<Action>) {
     let mut moved = Instant::now();
     let (send, scans) = std::sync::mpsc::channel::<Scan>();
     let (mut scanning, mut map) = (false, 0);
+    let (finish, sorted) = std::sync::mpsc::channel::<(u32, Basis, Planned)>();
+    let (mut sorting, mut checked, mut asked) = (false, Instant::now(), None::<Instant>);
     loop {
         let running = handle.state::<App>().surveying.load(Ordering::SeqCst);
-        let wait = if !running { 60_000 } else if !matched { 700 } else if moved.elapsed() < Duration::from_millis(600) { 1 } else { 50 };
+        let wait = if running { pause(matched, alive.elapsed(), moved.elapsed()) } else { 60_000 };
         let action = match actions.recv_timeout(Duration::from_millis(wait)) {
             Ok(action) => Some(action),
             Err(RecvTimeoutError::Timeout) => None,
             Err(RecvTimeoutError::Disconnected) => return,
         };
         let action = match action {
-            Some(Action::Reset) => {
-                plan.reset();
-                let id = note.as_ref().map_or(1, |n| n.id + 1);
-                let settings = handle.state::<App>().settings.lock().unwrap().clone();
-                note = Some(Note { id, key: "routeReset", vars: json!({ "m": settings.mark_hotkey, "k": settings.route_hotkey }) });
+            // Yanlışlıkla basılınca okunmuş harita silinmesin.
+            Some(Action::Read) if running && !plan.survey.places.is_empty() && asked.is_none_or(|at| at.elapsed() > AGAIN) => {
+                asked = Some(Instant::now());
+                let key = handle.state::<App>().settings.lock().unwrap().survey_hotkey.clone();
+                note = Some(Note { id: note.as_ref().map_or(1, |n| n.id + 1), key: "routeAgain", vars: json!({ "k": key }) });
                 noted = Instant::now();
                 None
             }
-            Some(start @ (Action::Start | Action::Stop)) => {
-                (plan, note, matched, alive) = (Plan::default(), None, false, Instant::now());
+            Some(start @ (Action::Start | Action::Stop | Action::Read)) => {
+                let id = note.as_ref().map_or(1, |n| n.id + 1);
+                (plan, note, matched, alive, asked) = (Plan::default(), None, false, Instant::now(), None);
+                if start == Action::Read {
+                    note = Some(Note { id, key: "routeStart", vars: Value::Null });
+                    noted = Instant::now();
+                }
                 map += 1;
-                handle.state::<App>().surveying.store(start == Action::Start, Ordering::SeqCst);
+                handle.state::<App>().surveying.store(start != Action::Stop, Ordering::SeqCst);
                 None
             }
             action => action,
@@ -431,11 +517,24 @@ pub fn watch(handle: AppHandle, actions: Receiver<Action>) {
             note = None;
         }
         let settings = handle.state::<App>().settings.lock().unwrap().clone();
-        // Rota ayarları değişince çizilmiş rota kendiliğinden yenilenir.
-        if let Some(start) = plan.start.filter(|_| plan.route.is_some() && plan.used != Some(numbers(&settings))) {
-            let (key, vars) = plan.draw_route(start, &settings);
-            note = Some(Note { id: note.as_ref().map_or(1, |n| n.id + 1), key, vars });
-            noted = Instant::now();
+        while let Ok((of, basis, route)) = sorted.try_recv() {
+            sorting = false;
+            if let Some((key, mut vars)) = (of == map).then(|| plan.take(basis, route)).flatten() {
+                vars["k"] = json!(settings.detonator_hotkey);
+                note = Some(Note { id: note.as_ref().map_or(1, |n| n.id + 1), key, vars });
+                noted = Instant::now();
+            }
+        }
+        if !sorting && checked.elapsed() > Duration::from_millis(500) {
+            checked = Instant::now();
+            if let Some(task) = plan.task(&settings) {
+                sorting = true;
+                let finish = finish.clone();
+                std::thread::spawn(move || {
+                    let (basis, route, _) = task.run();
+                    let _ = finish.send((map, basis, route));
+                });
+            }
         }
         let Some(view) = game::view() else {
             matched = false;
@@ -476,17 +575,10 @@ pub fn watch(handle: AppHandle, actions: Receiver<Action>) {
             taken = clock();
             let found = shot.as_ref().map(|s| on_map(mapicons::find(s, scale, None), s.w as f32 / scale)).unwrap_or_default();
             icons = found.len();
-            let again = plan.unmatched.is_some_and(|at| at.elapsed() < Duration::from_secs(10));
             matched = plan.survey.update(&found);
-            if !matched && action == Some(Action::Mark) && icons >= 3 && again {
-                plan = Plan::default();
-                map += 1;
-                matched = plan.survey.update(&found);
-            }
         }
         if matched {
             alive = Instant::now();
-            plan.unmatched = None;
             if (plan.survey.offset.0 - before.0).hypot(plan.survey.offset.1 - before.1) > 0.7 {
                 moved = Instant::now();
             }
@@ -504,7 +596,7 @@ pub fn watch(handle: AppHandle, actions: Receiver<Action>) {
                 plan.read = true;
                 let [remnants, flags, chests] = plan.survey.counts();
                 let id = note.as_ref().map_or(1, |n| n.id + 1);
-                note = Some(Note { id, key: "routeRead", vars: json!({ "r": remnants, "c": chests + flags, "k": settings.mark_hotkey }) });
+                note = Some(Note { id, key: "routeRead", vars: json!({ "r": remnants, "c": chests + flags }) });
                 noted = Instant::now();
             } else if percent < 90 {
                 plan.read = false;
@@ -516,61 +608,32 @@ pub fn watch(handle: AppHandle, actions: Receiver<Action>) {
         let inspected = handle.state::<App>().stone.lock().unwrap().clone();
         if let Some(seen) = inspected.filter(|_| action.is_none()) {
             let here = plan.trail.last().filter(|(at, _)| matched && seen.closed.is_some_and(|c| *at > c)).map(|(_, p)| *p);
-            let (told, redraw) = plan.inspect(&seen, here);
-            let id = note.as_ref().map_or(1, |n| n.id + 1);
-            if let Some(key) = told {
-                note = Some(Note { id, key, vars: json!({ "n": plan.stones(), "r": plan.survey.counts()[0], "k": settings.route_hotkey }) });
+            if let Some(key) = plan.inspect(&seen, here) {
+                note = Some(Note { id: note.as_ref().map_or(1, |n| n.id + 1), key, vars: json!({ "n": plan.stones(), "r": plan.survey.counts()[0] }) });
                 noted = Instant::now();
             }
-            if let Some(start) = plan.start.filter(|_| redraw) {
-                let (key, vars) = plan.draw_route(start, &settings);
-                note = Some(Note { id: id + 1, key, vars });
-                noted = Instant::now();
-            }
+            *handle.state::<App>().advice.lock().unwrap() = plan.advice(&seen.stone);
         }
 
-        if let Some(action) = action {
+        // Buraya yalnızca detonatör tuşu gelir.
+        if action.is_some() {
             let cursor = ((view.cursor.0 - view.rect.x) as f32 / scale, (view.cursor.1 - view.rect.y) as f32 / scale);
-            let at = plan.survey.local(cursor.0, cursor.1);
-            let id = note.as_ref().map_or(1, |n| n.id + 1);
-            let mut tell = |key, vars| {
-                note = Some(Note { id, key, vars });
-                noted = Instant::now();
-            };
-            if !matched {
-                if icons >= 3 {
-                    plan.unmatched = Some(Instant::now());
-                }
-                tell(if icons >= 3 { "routeOtherMap" } else { "routeNoMap" }, json!({ "k": settings.mark_hotkey }));
+            let (key, vars) = if matched {
+                plan.start = Some(plan.survey.local(cursor.0, cursor.1));
+                plan.saw_count(shot.as_ref().and_then(|s| explosives(s, scale)));
+                ("routeWorking", Value::Null)
             } else {
-                match action {
-                    Action::Start | Action::Stop | Action::Reset => {}
-                    Action::Mark if !plan.survey.toggle(cursor.0, cursor.1) => tell("routeNoIcon", json!({ "k": settings.mark_hotkey })),
-                    Action::Mark if plan.start.is_none() => {
-                        tell("routeMarked", json!({ "n": plan.survey.skipped().count(), "k": settings.route_hotkey }));
-                    }
-                    // Detonatör biliniyorsa istenmeyen işaretlenince rota kendiliğinden yenilenir.
-                    Action::Mark | Action::Detonator | Action::Route => {
-                        plan.route = None;
-                        if action == Action::Detonator || plan.start.is_none() {
-                            plan.start = Some(at);
-                        }
-                        let start = plan.start.unwrap_or(at);
-                        if plan.survey.wanted(true).next().is_none() {
-                            tell("routeNoMarks", Value::Null);
-                        } else {
-                            tell("routeWorking", Value::Null);
-                            draw(&window, hwnd, view.rect, &mut shown, plan.drawing(scale, note.clone()), None);
-                            plan.saw_count(shot.as_ref().and_then(|s| explosives(s, scale)));
-                            let (key, vars) = plan.draw_route(start, &settings);
-                            note = Some(Note { id: id + 1, key, vars });
-                            noted = Instant::now();
-                        }
-                    }
-                }
-            }
+                (if icons >= 3 { "routeOtherMap" } else { "routeNoMap" }, json!({ "k": settings.survey_hotkey }))
+            };
+            note = Some(Note { id: note.as_ref().map_or(1, |n| n.id + 1), key, vars });
+            noted = Instant::now();
         }
 
+        // Rota çizilmişken harita bir an tanınmadıysa çizim olduğu gibi kalır.
+        let held = !matched && action.is_none() && alive.elapsed() < HOLD && shown.as_ref().is_some_and(|(r, d)| *r == view.rect && !d.marks.is_empty());
+        if held {
+            continue;
+        }
         if matched || note.is_some() {
             let note = note.clone().or_else(|| (!plan.read && plan.route.is_none()).then(|| {
                 let [remnants, flags, chests] = plan.survey.counts();
@@ -606,8 +669,8 @@ fn follow(survey: &mut Survey, rect: game::Rect, scale: f32) -> Option<f64> {
 fn report(handle: &AppHandle, plan: &Plan, active: bool, visible: bool) {
     let [remnants, flags, chests] = plan.survey.counts();
     let status = if active {
-        let (percent, skipped) = (if plan.read { 100 } else { plan.survey.percent() }, plan.survey.skipped().count());
-        Status { active, visible, percent, remnants, flags, chests, skipped, stones: plan.stones(), route: plan.route.as_ref().map_or(0, |r| r.points.len()), count: plan.count(0).unwrap_or(0) }
+        let percent = if plan.read { 100 } else { plan.survey.percent() };
+        Status { active, visible, percent, remnants, flags, chests, stones: plan.stones(), route: plan.route.as_ref().map_or(0, |r| r.hits.len()), count: plan.count().unwrap_or(0) }
     } else {
         Status::default()
     };
@@ -643,6 +706,7 @@ fn draw(window: &tauri::WebviewWindow, hwnd: usize, rect: game::Rect, shown: &mu
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mapicons::Kind;
 
     #[test]
     fn reads_the_counter() {
@@ -653,17 +717,14 @@ mod tests {
     #[test]
     fn remembers_the_total_while_explosives_are_placed() {
         let mut plan = Plan::default();
-        assert_eq!((plan.count(0), plan.count(5)), (Err("routeNoCount"), Ok(5)));
+        assert_eq!(plan.count(), None);
         plan.saw_count(Some(0));
-        assert_eq!(plan.count(5), Err("routeNoneLeft"));
+        assert_eq!(plan.count(), None);
         // Bir kez görülen 72 yanlış okumadır, unutulur.
         for seen in [Some(72), Some(22), Some(22), None, Some(3), Some(0), Some(0)] {
             plan.saw_count(seen);
         }
-        assert_eq!(plan.count(5), Ok(22));
-        plan.start = Some((1.0, 1.0));
-        plan.reset();
-        assert_eq!((plan.count(0), plan.start), (Err("routeNoCount"), None));
+        assert_eq!(plan.count(), Some(22));
     }
 
     #[test]
@@ -671,21 +732,32 @@ mod tests {
         let icon = |x| mapicons::Icon { kind: Kind::Remnant, x, y: 100.0 };
         let mut plan = Plan::default();
         for _ in 0..2 {
-            assert!(plan.survey.update(&[icon(300.0), icon(600.0), icon(1100.0)]));
+            assert!(plan.survey.update(&[icon(600.0), icon(300.0), icon(1100.0)]));
         }
-        let mut settings = Settings { route_count: 30, ..Default::default() };
-        plan.draw_route((0.0, 100.0), &settings);
-        let before = plan.route.as_ref().unwrap().points.len();
-        // Uzaklık kısılınca daha çok patlayıcı gerekir.
+        let mut settings = Settings::default();
+        // Harita okunmadan sıralanmaz.
+        assert!(plan.task(&settings).is_none());
+        plan.read = true;
+        let sort = |plan: &mut Plan, settings: &Settings| {
+            let (basis, route, found) = plan.task(settings).unwrap().run();
+            (plan.take(basis, route).map(|t| t.0), found.points.len())
+        };
+        let orders = |plan: &Plan| plan.drawing(1.0, None).marks.iter().map(|m| m.order.unwrap()).collect::<Vec<_>>();
+        // Detonatör bilinmezken bir uçtan ötekine; aynı bilgiyle yeniden hesaplanmaz.
+        assert_eq!(sort(&mut plan, &settings).0, Some("routeReadyFree"));
+        assert!([[2, 1, 3], [2, 3, 1]].iter().any(|o| *o == orders(&plan)[..]), "{:?}", orders(&plan));
+        assert!(plan.task(&settings).is_none());
+        // Detonatör gösterilince oradan başlar.
+        plan.start = Some((1300.0, 100.0));
+        let (told, before) = sort(&mut plan, &settings);
+        assert_eq!((told, orders(&plan)), (Some("routeReady"), vec![2, 3, 1]));
+        // Uzaklık kısılınca daha çok patlayıcı gerekir; kendiliğinden yenilenince bildirim çıkmaz.
         settings.route_reach = 60;
-        assert_ne!(plan.used, Some(numbers(&settings)));
-        plan.draw_route((0.0, 100.0), &settings);
-        assert!(plan.route.as_ref().unwrap().points.len() > before);
+        let (told, more) = sort(&mut plan, &settings);
+        assert!(told.is_none() && more > before);
         settings.route_reach = 92;
         settings.route_bonus = 60;
-        assert_ne!(plan.used, Some(numbers(&settings)));
-        plan.draw_route((0.0, 100.0), &settings);
-        assert!(plan.route.as_ref().unwrap().points.len() < before);
+        assert!(sort(&mut plan, &settings).1 < before);
     }
 
     #[test]
@@ -695,17 +767,17 @@ mod tests {
         for _ in 0..2 {
             assert!(plan.survey.update(&[icon(300.0), icon(600.0), icon(1100.0)]));
         }
-        let choice = |name: &str, gives: &str| runes::Choice { name: name.into(), amount: 1, size: 4, gives: Some(gives.into()), divine: Some(0.1) };
+        let choice = |name: &str, gives: &str| runes::Choice { name: name.into(), amount: 1, size: 4, runes: vec![], gives: vec![gives.into()], divine: Some(0.1) };
         let now = Instant::now();
         plan.trail = vec![(now - Duration::from_secs(9), (300.0, 100.0)), (now - Duration::from_secs(1), (1080.0, 110.0))];
         let mut seen = Inspected { since: now, closed: None, stone: runes::Stone { choices: vec![choice("Ödül", "Opulent")] } };
-        assert_eq!(plan.inspect(&seen, None), (Some("routeStone"), false));
+        assert_eq!(plan.inspect(&seen, None), Some("routeStone"));
         assert!(plan.survey.places[2].stone.is_some() && plan.stones() == 1);
-        assert_eq!(plan.inspect(&seen, None), (None, false));
+        assert_eq!(plan.inspect(&seen, None), None);
         // Harita görünmeden açılan panel, kapanınca karakterin durduğu taşa yazılır.
         seen = Inspected { since: now + Duration::from_secs(30), closed: Some(Instant::now()), stone: runes::Stone { choices: vec![choice("Öteki", "Cold")] } };
-        assert_eq!(plan.inspect(&seen, None), (None, false));
-        assert_eq!(plan.inspect(&seen, Some((610.0, 90.0))), (Some("routeStone"), false));
+        assert_eq!(plan.inspect(&seen, None), None);
+        assert_eq!(plan.inspect(&seen, Some((610.0, 90.0))), Some("routeStone"));
         // Dibindeki okunmuş taşın ödülleri tutmuyorsa panel yanındaki okunmamış taşındır; aynı panel yeniden açılınca yeri değişmez.
         let mut twins = Plan::default();
         for _ in 0..2 {
@@ -718,12 +790,22 @@ mod tests {
         }
         let names: Vec<_> = twins.survey.places.iter().map(|p| p.stone.as_ref().map(|s| s.choices[0].name.clone())).collect();
         assert_eq!(names, [Some("Bir".into()), Some("İki".into()), None]);
-        let settings = Settings { route_count: 30, ..Default::default() };
-        plan.draw_route((0.0, 100.0), &settings);
+        plan.start = Some((0.0, 100.0));
+        let (basis, route, _) = plan.task(&Settings::default()).unwrap().run();
+        plan.take(basis, route);
         // Opulent geçiren taş en uzakta olsa da önce patlar; yolun üstündekiler sonra alınır.
         let route = plan.route.as_ref().unwrap();
-        assert_eq!(route.picks.iter().find(|p| p.0 .0 == 1100.0).unwrap().1, ("Ödül".into(), Some("Opulent".into())));
-        assert_eq!(route.picks.iter().find(|p| p.0 .0 == 600.0).unwrap().1, ("Öteki".into(), None));
+        assert_eq!(route.picks.iter().find(|p| p.0 .0 == 1100.0).unwrap().1, Pick { name: "Ödül".into(), amount: 1, gives: vec!["Opulent".into()] });
+        assert_eq!(route.picks.iter().find(|p| p.0 .0 == 600.0).unwrap().1, Pick { name: "Öteki".into(), amount: 1, gives: vec![] });
+    }
+
+    #[test]
+    fn looks_again_quickly_when_the_map_is_missed() {
+        let ms = Duration::from_millis;
+        assert_eq!([pause(true, ms(0), ms(100)), pause(true, ms(0), ms(5000))], [1, 50]);
+        // Çizim silinmeden önce birkaç kez daha bakmaya vakit kalır.
+        assert!(pause(false, ms(0), ms(0)) * 5 < HOLD.as_millis() as u64);
+        assert_eq!([pause(false, ms(1000), ms(0)), pause(false, ms(9000), ms(0))], [200, 700]);
     }
 
     #[test]
@@ -759,7 +841,9 @@ mod tests {
         let begin = (x.parse().unwrap(), y.parse().unwrap());
         for count in [8, 15, 25] {
             let start = Instant::now();
-            let note = plan.solve(begin, REACH, RADIUS, count);
+            (plan.start, plan.total) = (Some(begin), count);
+            let (basis, route, _) = plan.task(&Settings::default()).unwrap().run();
+            let note = plan.take(basis, route);
             println!("rota {} ms {note:?}", start.elapsed().as_millis());
             let known: Vec<_> = plan.survey.places.iter().map(|p| (p.icon.x as f64, p.icon.y as f64 / TILT)).chain([(begin.0 as f64, begin.1 as f64 / TILT)]).collect();
             let grid = plan.walls.grid(&known).unwrap();
@@ -769,6 +853,34 @@ mod tests {
             let drawing = json!({ "from": grid.from, "d": Drawing { offset: (0.0, 0.0), ..plan.drawing(1.0, None) } });
             std::fs::write(format!("{out}{count}.json"), drawing.to_string()).unwrap();
         }
+    }
+
+    /// Duvarları kaydedilmiş görüntüden okur, taşları elle verilen rotayı çizer: SHOT, SHOT_SIZE, BEGIN=1021x301,
+    /// STONES=955x257x4,... (x, y, dalga), REACH=141, COUNT=15, OUT
+    #[test]
+    #[ignore]
+    fn walks_around_the_walls_of_a_shot() {
+        let var = |name: &str| std::env::var(name).unwrap();
+        let numbers = |text: &str| text.split('x').map(|v| v.parse::<f64>().unwrap()).collect::<Vec<_>>();
+        let size = numbers(&var("SHOT_SIZE"));
+        let shot = Shot { w: size[0] as i32, h: size[1] as i32, bgra: std::fs::read(var("SHOT")).unwrap() };
+        let flat = |p: &[f64]| (p[0], p[1] / TILT);
+        let stones: Vec<_> = var("STONES").split(',').map(numbers).collect();
+        let start = flat(&numbers(&var("BEGIN")));
+        let mut all = Walls::default();
+        all.add(&walls::lines(&shot, 1.0), &[[0.0, 0.0, shot.w as f32, shot.h as f32]], (0.0, 0.0), TILT);
+        let targets: Vec<_> = stones.iter().map(|s| (flat(s), true)).collect();
+        let known: Vec<_> = targets.iter().map(|t| t.0).chain([start]).collect();
+        let worth = stones.iter().map(|s| runes::Worth { waves: s[2], read: true, ..Default::default() }).collect();
+        let input = Input { start, range: var("REACH").parse().unwrap(), radius: RADIUS, count: var("COUNT").parse().unwrap(), targets, worth, bonus: vec![], avoid: vec![], walls: all.grid(&known) };
+        let begun = Instant::now();
+        let route = input.solve();
+        let grid = input.walls.as_ref().unwrap();
+        let crossed = route.path.windows(2).filter(|p| !grid.clear(p[0], p[1])).count();
+        println!("{} ms, {} patlayıcı, dışarıda {:?}, duvardan geçen parça {crossed}/{}", begun.elapsed().as_millis(), route.points.len(), route.left_out, route.path.len() - 1);
+        let back = |all: &[(f64, f64)]| all.iter().map(|p| (p.0, p.1 * TILT)).collect::<Vec<_>>();
+        let wall: Vec<_> = (0..grid.wall.len()).filter(|i| grid.wall[*i]).map(|i| (grid.from.0 + (i % grid.w) as f64 * 4.0, (grid.from.1 + (i / grid.w) as f64 * 4.0) * TILT)).collect();
+        std::fs::write(var("OUT"), json!({ "points": back(&route.points), "path": back(&route.path), "wall": wall }).to_string()).unwrap();
     }
 
     /// Kaydedilmiş görüntülerdeki sayılar: COUNTERS=dosya|genişlikxyükseklik|sayı,...
@@ -797,15 +909,13 @@ mod tests {
         let icons = mapicons::find(&shot, 1.0, None);
         let mut plan = Plan::default();
         assert!(plan.survey.update(&icons) && plan.survey.update(&icons));
-        for mark in var("SKIP").split(',').filter(|m| !m.is_empty()) {
-            let (x, y) = mark.split_once('x').unwrap();
-            assert!(plan.survey.toggle(x.parse().unwrap(), y.parse().unwrap()));
-        }
         let count = explosives(&shot, 1.0);
         println!("patlayıcı {count:?}");
         let start = Instant::now();
         plan.start = Some(pair("START"));
-        let note = plan.solve(pair("START"), REACH, RADIUS, count.unwrap_or(22));
+        plan.total = count.unwrap_or(22);
+        let (basis, route, _) = plan.task(&Settings::default()).unwrap().run();
+        let note = plan.take(basis, route).unwrap();
         println!("{} ms {note:?}", start.elapsed().as_millis());
         std::fs::write(var("OUT"), serde_json::to_vec(&plan.drawing(1.0, Some(Note { id: 1, key: note.0, vars: note.1 }))).unwrap()).unwrap();
     }

@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
-import { type Character, type PopupContent, type RewardPrices, type RouteDrawing, type Settings, type SurveyStatus, type Wanted, api } from "./api";
+import { type Character, type PopupContent, type RewardPrices, type RouteDrawing, type Settings, type SurveyStatus, type UniqueMarks, type Wanted, api } from "./api";
 import type { Area } from "./core/card";
-import { englishItem, loadData, loadDescriptions } from "./core/data";
+import { englishItem, englishScreens, loadData, loadDescriptions } from "./core/data";
 import { type Key, setLanguage, t } from "./i18n";
 import "./style.css";
 import { h } from "./ui/dom";
@@ -14,6 +14,7 @@ import { languageSwitch } from "./ui/language";
 import { updateBanner } from "./ui/update";
 import { hasNewPatch, loadPatches, showPatches } from "./ui/patches";
 import { showRewards } from "./ui/rewards";
+import { showUniques } from "./ui/uniques";
 import { moveRoute, showRoute } from "./ui/route";
 import { drawSurvey, showExpedition } from "./ui/expedition";
 import { readCard, showCard } from "./ui/translate";
@@ -24,13 +25,14 @@ setLanguage(settings.language);
 
 if (location.search === "?popup") await startPopup();
 else if (location.search === "?rewards") await startOverlay<RewardPrices>("rewards", (payload) => showRewards(app, payload, settings.language));
+else if (location.search === "?uniques") await startOverlay<UniqueMarks>("uniques", (payload) => showUniques(app, payload, settings.language));
 else if (location.search === "?route") {
   await listen<[number, number, number]>("route-move", ({ payload }) => moveRoute(payload));
   await startOverlay<RouteDrawing>("route", (payload) => showRoute(app, payload));
 }
 else await startMain();
 
-/** Oyunun üstündeki saydam pencere: ödül fiyatları ya da Expedition rotası. */
+/** Oyunun üstündeki saydam pencere: ödül fiyatları, unique işaretleri ya da Expedition rotası. */
 async function startOverlay<T>(event: string, show: (payload: T) => void) {
   document.documentElement.className = "overlay";
   let last: T | undefined;
@@ -95,7 +97,7 @@ async function startPopup() {
     if (mode === "price" && text) redraw = await showMarket(content, text, settings);
     else {
       await loadDescriptions();
-      const card = mode === "translate" ? readCard(text && (await englishItem(text)), screens, cursor) : undefined;
+      const card = mode === "translate" ? readCard(text && (await englishItem(text)), await englishScreens(screens), cursor) : undefined;
       area = card?.area;
       const missing = mode === "price" ? "noItem" : "noText";
       redraw = () => (card ? showCard(content, card)

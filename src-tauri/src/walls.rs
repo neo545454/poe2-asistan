@@ -1,4 +1,4 @@
-//! Haritadaki duvarlar: duvarları gösteren mor çizgileri kareler boyunca birleştirir, duvarın etrafından en kısa yolu bulur.
+//! Haritadaki duvarlar: duvarları gösteren mor ya da beyaz çizgileri kareler boyunca birleştirir, duvarın etrafından en kısa yolu bulur.
 
 use crate::{league::Shot, route::Point};
 use std::{cmp::Reverse, collections::BinaryHeap};
@@ -19,14 +19,29 @@ const SPECK: usize = 9;
 /// Başka yol yoksa duvardan geçilebilir; çizgi yanlış okunduysa rota büsbütün kaybolmasın.
 const THROUGH: u32 = 150;
 
-/// Haritanın çizgi renginde olan pikselleri; ekran ölçüsüyle (1440 yükseklik).
-pub fn lines(shot: &Shot, scale: f32) -> Vec<(f32, f32)> {
-    let mut found = Vec::new();
+/// Haritanın çizgi renginde olan pikselleri, ekran ölçüsüyle (1440 yükseklik): mor ve ince beyaz çizgiler ayrı ayrı.
+pub type Lines = [Vec<(f32, f32)>; 2];
+const WHITE: usize = 1;
+
+pub fn lines(shot: &Shot, scale: f32) -> Lines {
+    let mut found = Lines::default();
+    // Beyaz çizgi incedir: iki yanında bu kadar ötesi belirgin koyudur. Kalın beyaz yerler (kar, taş) çizgi değildir.
+    let side = ((3.0 * scale).round() as i32).max(2);
+    let dark = |x: i32, y: i32| {
+        let i = ((y.clamp(0, shot.h - 1) * shot.w + x.clamp(0, shot.w - 1)) * 4) as usize;
+        shot.bgra[i..i + 3].iter().copied().min().unwrap_or(0) as i32
+    };
+    let thin = |x: i32, y: i32, light: i32| {
+        [(side, 0), (0, side), (side - 1, side - 1), (side - 1, 1 - side)].iter().any(|(dx, dy)| light - dark(x + dx, y + dy).max(dark(x - dx, y - dy)) >= 45)
+    };
     for (i, p) in shot.bgra.chunks_exact(4).enumerate() {
         let (b, g, r) = (p[0] as i32, p[1] as i32, p[2] as i32);
-        if (95..=215).contains(&b) && b - r.max(g) >= 24 && (r - g).abs() <= 20 && b - r.min(g) <= 75 {
-            let i = i as i32;
-            found.push(((i % shot.w) as f32 / scale, (i / shot.w) as f32 / scale));
+        let i = i as i32;
+        let purple = (95..=215).contains(&b) && b - r.max(g) >= 24 && (r - g).abs() <= 20 && b - r.min(g) <= 75;
+        let least = b.min(g).min(r);
+        let white = !purple && least >= 140 && b.max(g).max(r) - least <= 30 && thin(i % shot.w, i / shot.w, least);
+        if purple || white {
+            found[white as usize].push(((i % shot.w) as f32 / scale, (i / shot.w) as f32 / scale));
         }
     }
     found
@@ -35,7 +50,7 @@ pub fn lines(shot: &Shot, scale: f32) -> Vec<(f32, f32)> {
 /// Kareler boyunca görülen çizgiler. Çizgiler haritayla birlikte kayar, arka plan kaymaz; oyların yarısını alan yer duvardır.
 #[derive(Default)]
 pub struct Walls {
-    hit: Vec<u8>,
+    hit: [Vec<u8>; 2],
     seen: Vec<u8>,
     last: Option<(f32, f32)>,
 }
@@ -47,12 +62,12 @@ fn index(x: f64, y: f64) -> Option<usize> {
 
 impl Walls {
     /// `areas`: ekranda haritanın göründüğü yerler (sol, üst, sağ, alt). `tilt`: yukarı-aşağı mesafelerin görünen payı.
-    pub fn add(&mut self, lines: &[(f32, f32)], areas: &[[f32; 4]], offset: (f32, f32), tilt: f64) {
+    pub fn add(&mut self, lines: &Lines, areas: &[[f32; 4]], offset: (f32, f32), tilt: f64) {
         if self.last.is_some_and(|l| (l.0 - offset.0).hypot(l.1 - offset.1) < MOVED) {
             return;
         }
         self.last = Some(offset);
-        self.hit.resize(SIDE * SIDE, 0);
+        self.hit.iter_mut().for_each(|h| h.resize(SIDE * SIDE, 0));
         self.seen.resize(SIDE * SIDE, 0);
         let flat = |x: f32, y: f32| ((x - offset.0) as f64, (y - offset.1) as f64 / tilt);
         for [left, top, right, bottom] in areas {
@@ -65,18 +80,19 @@ impl Walls {
                 y += CELL;
             }
         }
-        let mut cells: Vec<usize> = lines
-            .iter()
-            .filter(|(x, y)| areas.iter().any(|[left, top, right, bottom]| x > left && x < right && y > top && y < bottom))
-            .filter_map(|(x, y)| {
-                let (x, y) = flat(*x, *y);
-                index(x, y)
-            })
-            .collect();
-        cells.sort_unstable();
-        cells.dedup();
-        for i in cells {
-            self.hit[i] = self.hit[i].saturating_add(1);
+        for (hit, lines) in self.hit.iter_mut().zip(lines) {
+            let inside = lines.iter().filter(|(x, y)| areas.iter().any(|[left, top, right, bottom]| x > left && x < right && y > top && y < bottom));
+            let mut cells: Vec<usize> = inside
+                .filter_map(|(x, y)| {
+                    let (x, y) = flat(*x, *y);
+                    index(x, y)
+                })
+                .collect();
+            cells.sort_unstable();
+            cells.dedup();
+            for i in cells {
+                hit[i] = hit[i].saturating_add(1);
+            }
         }
     }
 
@@ -95,23 +111,34 @@ impl Walls {
         let last = |v: f64| (((v + 250.0 - ORIGIN) / CELL).max(1.0) as usize).min(SIDE - 2);
         let (x0, y0, x1, y1) = (first(from.0), first(from.1), last(to.0), last(to.1));
         let (w, h) = (x1 - x0 + 1, y1 - y0 + 1);
-        let line = |x: usize, y: usize| {
-            let (hit, seen) = (self.hit[y * SIDE + x] as u32, self.seen[y * SIDE + x] as u32);
+        let line = |color: usize, x: usize, y: usize| {
+            let (hit, seen) = (self.hit[color][y * SIDE + x] as u32, self.seen[y * SIDE + x] as u32);
             hit > 0 && hit * 2 >= seen && (hit > 1 || seen <= 1)
         };
+        // Haritanın çizgileri tek renktir; öteki renkte görünenler yazı ya da işarettir.
+        let count = |color: usize| (0..w * h).filter(|i| line(color, i % w + x0, i / w + y0)).count();
+        let color = if count(WHITE) > count(0) { WHITE } else { 0 };
+        // Mor çizgi kalın ve soluktur, kopuklarını kapatmak için genişletilir. Beyaz çizgi kesintisizdir; genişletilirse dar geçitler kapanır.
+        let wide = if color == WHITE { 0 } else { 1 };
         let mut wall = vec![false; w * h];
         for y in 0..h {
             for x in 0..w {
-                // Çizginin kopuk yerleri kapansın diye bir kare genişletilir; tek başına duran kare çizgi değildir.
-                if line(x + x0, y + y0) && (0..9).filter(|i| line(x + x0 + i % 3 - 1, y + y0 + i / 3 - 1)).count() > 1 {
-                    for i in 0..9 {
-                        let (x, y) = ((x + i % 3).wrapping_sub(1), (y + i / 3).wrapping_sub(1));
+                // Tek başına duran kare çizgi değildir.
+                if line(color, x + x0, y + y0) && (0..9).filter(|i| line(color, x + x0 + i % 3 - 1, y + y0 + i / 3 - 1)).count() > 1 {
+                    for i in 0..(2 * wide + 1) * (2 * wide + 1) {
+                        let (x, y) = ((x + i % 3).wrapping_sub(wide), (y + i / 3).wrapping_sub(wide));
                         if x < w && y < h {
                             wall[y * w + x] = true;
                         }
                     }
                 }
             }
+        }
+        if color == WHITE {
+            wall = without_specks(close(wall, w, h, 1), w, h);
+            let cell = |p: &Point| ((p.1 - ORIGIN) / CELL) as usize - y0;
+            let cells: Vec<usize> = icons.iter().map(|p| cell(p) * w + ((p.0 - ORIGIN) / CELL) as usize - x0).filter(|c| *c < w * h).collect();
+            block_outside(&mut wall, w, h, &cells);
         }
         for p in icons {
             let (cx, cy) = (((p.0 - ORIGIN) / CELL) as i32 - x0 as i32, ((p.1 - ORIGIN) / CELL) as i32 - y0 as i32);
@@ -122,19 +149,41 @@ impl Walls {
                 }
             }
         }
-        let wall = without_specks(close(wall, w, h), w, h);
+        let wall = if color == WHITE { wall } else { without_specks(close(wall, w, h, GAP), w, h) };
         Some(Grid { w, h, from: (ORIGIN + x0 as f64 * CELL, ORIGIN + y0 as f64 * CELL), wall })
     }
 }
 
-/// Çizgilerin küçük kopukluklarını kapatır: `GAP` kare genişletir, sonra o kadar daraltır.
-fn close(wall: Vec<bool>, w: usize, h: usize) -> Vec<bool> {
+/// Haritanın dışını da duvar sayar: kenardan başlayıp çizgiye değmeden ulaşılan yerler. Sınır tam görülmediyse
+/// (içerideki işaretlere de ulaşılıyorsa) hiçbir şey değişmez.
+fn block_outside(wall: &mut [bool], w: usize, h: usize, icons: &[usize]) {
+    // Sınırdaki kopukluklardan içeri sızılmasın.
+    let sealed = close(wall.to_vec(), w, h, 2 * GAP);
+    let mut outside = vec![false; w * h];
+    let mut open: Vec<usize> = (0..w * h).filter(|i| (i % w == 0 || i % w == w - 1 || i / w == 0 || i / w == h - 1) && !sealed[*i]).collect();
+    open.iter().for_each(|i| outside[*i] = true);
+    while let Some(at) = open.pop() {
+        let (x, y) = (at % w, at / w);
+        for (x, y) in [(x.wrapping_sub(1), y), (x + 1, y), (x, y.wrapping_sub(1)), (x, y + 1)] {
+            if x < w && y < h && !sealed[y * w + x] && !outside[y * w + x] {
+                outside[y * w + x] = true;
+                open.push(y * w + x);
+            }
+        }
+    }
+    if icons.iter().filter(|i| outside[**i]).count() * 5 <= icons.len() {
+        wall.iter_mut().zip(outside).for_each(|(wall, out)| *wall |= out);
+    }
+}
+
+/// Çizgilerin küçük kopukluklarını kapatır: `gap` kare genişletir, sonra o kadar daraltır.
+fn close(wall: Vec<bool>, w: usize, h: usize, gap: usize) -> Vec<bool> {
     let grow = |from: &[bool], value: bool| {
         let mut to = from.to_vec();
-        for y in GAP..h.saturating_sub(GAP) {
-            for x in GAP..w.saturating_sub(GAP) {
-                let near = |dy: usize| &from[(y + dy - GAP) * w + x - GAP..][..2 * GAP + 1];
-                if (0..=2 * GAP).any(|dy| near(dy).contains(&value)) {
+        for y in gap..h.saturating_sub(gap) {
+            for x in gap..w.saturating_sub(gap) {
+                let near = |dy: usize| &from[(y + dy - gap) * w + x - gap..][..2 * gap + 1];
+                if (0..=2 * gap).any(|dy| near(dy).contains(&value)) {
                     to[y * w + x] = value;
                 }
             }
@@ -302,6 +351,40 @@ mod tests {
     use super::*;
 
     #[test]
+    fn sees_purple_and_white_lines() {
+        let (w, h) = (120, 60);
+        // x=20 mor çizgi, x=50 beyaz ince çizgi, x=80-100 kalın beyaz alan; zemin kum rengi.
+        let color = |x: i32| match x { 20 | 21 => [160, 120, 118, 255], 50 | 51 => [220, 220, 220, 255], 80..=100 => [230, 230, 230, 255], _ => [60, 90, 150, 255] };
+        let shot = Shot { w, h, bgra: (0..w * h).flat_map(|i| color(i % w)).collect() };
+        let columns = lines(&shot, 1.0).map(|points| {
+            let mut all: Vec<i32> = points.iter().map(|p| p.0 as i32).collect();
+            all.sort_unstable();
+            all.dedup();
+            all
+        });
+        assert_eq!(columns, [[20, 21], [50, 51]]);
+    }
+
+    /// Beyaz çizgili harita: dışarısı kapalı, içerideki dağın iki yanı açık, dar geçit (20 piksel) geçilebilir.
+    #[test]
+    fn stays_inside_a_white_map() {
+        let frame = |x0: i32, y0: i32, x1: i32, y1: i32| (x0..x1).flat_map(move |x| [(x as f32, y0 as f32), (x as f32, y1 as f32)]).chain((y0..y1).flat_map(move |y| [(x0 as f32, y as f32), (x1 as f32, y as f32)]));
+        let mountain = frame(280, 100, 340, 380);
+        let mut walls = Walls::default();
+        walls.add(&[vec![(150.0, 150.0); 5], frame(100, 80, 500, 400).chain(mountain).collect()], &[[0.0, 0.0, 800.0, 600.0]], (0.0, 0.0), 1.0);
+        let (a, b) = ((200.0, 240.0), (420.0, 240.0));
+        let grid = walls.grid(&[a, b]).unwrap();
+        assert!(grid.is_wall((40.0, 240.0)) && grid.is_wall((560.0, 240.0)) && !grid.is_wall((310.0, 90.0)) && !grid.is_wall((150.0, 150.0)));
+        let corners = grid.corners(&grid.explore(a, None), a, b);
+        let all: Vec<Point> = [a].into_iter().chain(corners).chain([b]).collect();
+        assert!(all.len() > 2 && all.windows(2).all(|p| grid.clear(p[0], p[1])), "{all:?}");
+        // Sınırın yarısı görülmediyse dışarısı bilinmez, içerisi kapanmaz.
+        let mut open = Walls::default();
+        open.add(&[vec![], frame(100, 80, 500, 400).filter(|p| p.0 < 300.0).collect()], &[[0.0, 0.0, 800.0, 600.0]], (0.0, 0.0), 1.0);
+        assert!(open.grid(&[a, b]).unwrap().clear(a, b));
+    }
+
+    #[test]
     fn learns_walls_while_the_map_moves() {
         let mut walls = Walls::default();
         assert!(walls.grid(&[(0.0, 0.0)]).is_none());
@@ -311,7 +394,7 @@ mod tests {
             // Duvarın ortasında küçük bir kopukluk, yanında duvar olmayan bir leke var.
             let lines: Vec<_> = (100..300).filter(|y| !(195..207).contains(y)).flat_map(|y| [(300.0 + offset.0, y as f32), (100.0, y as f32)])
                 .chain((200..212).map(|x| (x as f32 + offset.0, 150.0))).collect();
-            walls.add(&lines, &[[0.0, 0.0, 800.0, 600.0]], offset, 0.8);
+            walls.add(&[lines, vec![]], &[[0.0, 0.0, 800.0, 600.0]], offset, 0.8);
         }
         let grid = walls.grid(&[(150.0, 250.0), (450.0, 250.0)]).unwrap();
         assert!(grid.is_wall((301.0, 250.0)) && !grid.is_wall((40.0, 250.0)) && !grid.is_wall((250.0, 250.0)) && !grid.is_wall((206.0, 187.5)));

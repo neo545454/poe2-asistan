@@ -1,7 +1,7 @@
 //! Oyun ekranındaki yazıları ve lig adını okur. Ekran kısayola basılınca bir kez, ödül panelini
 //! aramak için de düzenli alınır (`rewards.rs`). Windows'un kendi OCR'ıyla bu bilgisayarda okunur; kaydedilmez ve gönderilmez.
 
-use crate::game::Rect;
+use crate::{game::Rect, names};
 use serde::Serialize;
 use std::ffi::c_void;
 use windows::{
@@ -99,8 +99,10 @@ fn enlarge(shot: &Shot, scale: f32) -> Shot {
 }
 
 pub fn read(shot: &Shot) -> Result<Vec<Line>> {
-    let engine = OcrEngine::TryCreateFromLanguage(&Language::CreateLanguage(&HSTRING::from("en-US"))?)
-        .or_else(|_| OcrEngine::TryCreateFromUserProfileLanguages())?;
+    let engine = |tag: &str| OcrEngine::TryCreateFromLanguage(&Language::CreateLanguage(&HSTRING::from(tag))?);
+    // Türkçe OCR her bilgisayarda kurulu değildir; İngilizcesi Türkçe harfleri benzerleriyle okur.
+    let turkish = if names::is_turkish() { engine("tr").ok() } else { None };
+    let engine = turkish.map_or_else(|| engine("en-US"), Ok).or_else(|_| OcrEngine::TryCreateFromUserProfileLanguages())?;
     let buffer = CryptographicBuffer::CreateFromByteArray(&shot.bgra)?;
     let bitmap = SoftwareBitmap::CreateCopyFromBuffer(&buffer, BitmapPixelFormat::Bgra8, shot.w, shot.h)?;
     let mut lines = Vec::new();
@@ -131,7 +133,7 @@ pub fn read(shot: &Shot) -> Result<Vec<Line>> {
     Ok(lines)
 }
 
-/// Ekrandaki "<lig> League" yazısını bilinen liglerle eşleştirir.
+/// Ekrandaki "<lig> League" (Türkçe oyunda "<lig> Ligi") yazısını bilinen liglerle eşleştirir.
 pub fn find(lines: &[Line], leagues: &[String]) -> Option<String> {
     let mut best: Option<(usize, usize, &String)> = None;
     for line in lines {
@@ -144,7 +146,7 @@ pub fn find(lines: &[Line], leagues: &[String]) -> Option<String> {
             if let Some(rest) = name.strip_prefix("hc") {
                 names.push(format!("hardcore{rest}"));
             }
-            for key in names.into_iter().map(|n| n + "league") {
+            for key in names.into_iter().flat_map(|n| [n.clone() + "league", n + "ligi"]) {
                 if chat && text.len() > key.len() + 4 {
                     continue;
                 }
@@ -196,13 +198,7 @@ pub fn tip_rect([left, top, right, bottom]: [f32; 4], game: Rect) -> Rect {
 }
 
 fn letters(s: &str) -> String {
-    s.chars()
-        .filter_map(|c| match c {
-            'ı' | 'İ' => Some('i'),
-            c if c.is_ascii_alphabetic() => Some(c.to_ascii_lowercase()),
-            _ => None,
-        })
-        .collect()
+    names::fold(s).chars().filter(char::is_ascii_alphabetic).collect()
 }
 
 /// `key`in `text` içindeki en yakın parçasına uzaklığı (harf hatası sayısı).
@@ -243,6 +239,8 @@ mod tests {
         assert_eq!(top("Hardcore Conquerors of Wraeclast League").unwrap(), "HC Conquerors of Wraeclast");
         assert_eq!(top("Standard League").unwrap(), "Standard");
         assert_eq!(top("Hardcore League").unwrap(), "Hardcore");
+        assert_eq!(top("Conquerors of Wraeclast Ligi").unwrap(), "Conquerors of Wraeclast");
+        assert_eq!(top("HC Conquerors of Wraeclast Lıgı").unwrap(), "HC Conquerors of Wraeclast");
     }
 
     #[test]

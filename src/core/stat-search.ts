@@ -16,6 +16,8 @@ const PROPS: Array<[Key, path: string]> = [
   ["dps", "equipment_filters.dps"], ["pdps", "equipment_filters.pdps"], ["edps", "equipment_filters.edps"], ["aps", "equipment_filters.aps"], ["crit", "equipment_filters.crit"],
   ["armour", "equipment_filters.ar"], ["evasion", "equipment_filters.ev"], ["energyShield", "equipment_filters.es"], ["ward", "equipment_filters.ward"], ["block", "equipment_filters.block"],
   ["spirit", "equipment_filters.spirit"], ["sockets", "equipment_filters.rune_sockets"], ["quality", "type_filters.quality"], ["itemLevel", "type_filters.ilvl"],
+  ["mapTier", "map_filters.map_tier"], ["mapEffectiveness", "map_filters.map_magic_monsters"], ["mapMonsterRarity", "map_filters.map_rare_monsters"], ["mapItemRarity", "map_filters.map_iir"],
+  ["mapPackSize", "map_filters.map_packsize"], ["mapRevives", "map_filters.map_revives"], ["mapDrop", "map_filters.map_bonus"],
 ];
 /** Aynı özellik önce toplam, sonra item'ın kendi özelliği olarak listelenir. */
 const TYPES = ["pseudo", "explicit", "implicit", "rune", "enchant", "skill", "crafted", "desecrated", "fractured"];
@@ -86,6 +88,7 @@ export function toFilter(choice: Choice, data: GameData, item: Omit<MatchContext
 function fits(choice: Choice, category = ""): boolean {
   const path = choice.filter.path?.split(".")[1];
   if (!path || path === "quality" || path === "ilvl") return true;
+  if (path.startsWith("map_")) return category === "Map";
   if (path === "spirit") return category === "Sceptre";
   if (path === "rune_sockets") return isWeapon(category) || isArmour(category);
   return ["dps", "pdps", "edps", "aps", "crit"].includes(path) ? isWeapon(category) : isArmour(category);

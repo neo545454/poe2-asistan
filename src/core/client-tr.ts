@@ -1,3 +1,6 @@
+import type { ScreenLine } from "./screen";
+import { distance } from "./turkish";
+
 /** Türkçe oyunun kopyaladığı item metnini oyunun kendi metinleriyle İngilizceye çevirir; gerisi İngilizce metinle çalışır. */
 type Names = Record<string, string | string[]>;
 type Pair = [turkish: string, english: string];
@@ -15,6 +18,10 @@ const TOKEN = new RegExp(String.raw`[+-]?\{\d+\}|${VALUE}`, "g");
 const MAX_LINES = 5;
 const SUFFIX = /( \((?:implicit|enchant|rune|added rune|desecrated|crafted|fractured)\))$/;
 
+/** Ekrandan okunan yazının Türkçe harfleri sadeleşmiş, sayısız ve boşluksuz hâli */
+const PLAIN: Record<string, string> = { ı: "i", ş: "s", ğ: "g", ç: "c", ö: "o", ü: "u", â: "a", î: "i", û: "u" };
+const fold = (text: string) => text.toLocaleLowerCase("tr").replace(/[ışğçöüâîû]/g, (c) => PLAIN[c]).replace(/\{@?\d+\}/g, "").replace(/l/g, "i").replace(/[^a-z]/g, "");
+
 interface Template { english: string; tokens: string[] }
 
 /** "1,20" → "1.20"; "1.043" → "1,043". Oyunda üç ondalıklı sayı yoktur. */
@@ -28,6 +35,8 @@ export class ClientTurkish {
   private readonly templates = new Map<string, Template[]>();
   private readonly named: Array<{ pattern: RegExp; order: string[]; english: string }> = [];
   private readonly names: Array<Pair>;
+  /** Ekrandan okunan satır için: sade hâli → adlar ve özellik kalıpları, uzunluğa göre */
+  private folded?: Map<number, Array<{ key: string; english: string; template?: Template }>>;
 
   constructor(private readonly texts: ClientTexts) {
     for (const [turkish, english] of texts.lines) {
@@ -67,6 +76,66 @@ export class ClientTurkish {
       ...own.map((line, i) => (i < own.length - 1 ? first(this.texts.uniques, line) ?? line : this.name(line, kind))),
       ...this.body(lines.slice(end)),
     ].join("\n");
+  }
+
+  /**
+   * Ekrandan okunan satırlardaki pasif adlarını ve özellikleri İngilizceye çevirir. Kartta birkaç satıra bölünen özellik
+   * ilk satırın yerinde tek satır olur.
+   */
+  screen(lines: ScreenLine[]): ScreenLine[] {
+    const rest = [...lines].sort((a, b) => a.y - b.y);
+    const result: ScreenLine[] = [];
+    while (rest.length) {
+      const line = rest.shift()!;
+      const group = [line];
+      for (const next of rest) {
+        const last = group[group.length - 1];
+        if (group.length === 3 || next.y - last.y > last.height * 3) break;
+        if (next.y - last.y > last.height * 0.6 && Math.abs(next.x - line.x) < 0.015) group.push(next);
+      }
+      let done = false;
+      for (let size = group.length; size > 0 && !done; size--) {
+        const own = group.slice(0, size);
+        const english = this.read(own.map((l) => l.text).join(" "));
+        if (!english) continue;
+        done = true;
+        const left = Math.min(...own.map((l) => l.left)), right = Math.max(...own.map((l) => 2 * l.x - l.left));
+        result.push({ ...line, text: english.replace(/\n/g, " "), left, x: (left + right) / 2 });
+        for (const used of own.slice(1)) rest.splice(rest.indexOf(used), 1);
+      }
+      if (!done) result.push(line);
+    }
+    return result;
+  }
+
+  private read(text: string): string | undefined {
+    if (!this.folded) {
+      this.folded = new Map();
+      const add = (turkish: string, english: string, template?: Template) => {
+        const key = fold(turkish);
+        if (key.length < 5) return;
+        const list = this.folded!.get(key.length);
+        if (list) list.push({ key, english, template });
+        else this.folded!.set(key.length, [{ key, english, template }]);
+      };
+      for (const names of [this.texts.passives, this.texts.skills]) for (const name of Object.keys(names)) add(name, first(names, name)!);
+      for (const [turkish, templates] of this.templates) add(turkish, "", templates[0]);
+    }
+    const key = fold(text);
+    if (key.length < 5) return;
+    const limit = Math.floor(key.length * 0.1);
+    const values = text.match(new RegExp(VALUE, "g")) ?? [];
+    let best: { errors: number; english: string } | undefined;
+    for (let length = key.length - limit; length <= key.length + limit; length++) {
+      for (const { key: known, english, template } of this.folded.get(length) ?? []) {
+        if (template && template.tokens.length !== values.length) continue;
+        const most = best ? best.errors - 1 : limit;
+        if (most < 0) return best!.english;
+        const errors = known === key ? 0 : distance(known, key, most);
+        if (errors <= most) best = { errors, english: template ? fill(template, values.map((v, i) => (/^[+-]/.test(template.tokens[i]) && !/^[+-]/.test(v) ? template.tokens[i][0] + v : v))) : english };
+      }
+    }
+    return best?.english;
   }
 
   private name(line: string, rarity?: string): string {

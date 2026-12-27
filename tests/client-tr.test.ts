@@ -7,6 +7,9 @@ import samples from "./items.json";
 import { ClientTurkish, type ClientTexts } from "../src/core/client-tr";
 import { type BaseItem, GameData, type Stat } from "../src/core/data";
 import { parseItem } from "../src/core/parser";
+import { type Passive, passiveFromScreen } from "../src/core/passive";
+import type { ScreenLine } from "../src/core/screen";
+import passives from "../public/data/passives.json";
 
 const client = new ClientTurkish(texts as unknown as ClientTexts);
 const data = new GameData(stats as unknown as ConstructorParameters<typeof GameData>[0], items as BaseItem[]);
@@ -103,4 +106,34 @@ test("Büyülü ve kaliteli item'ın temel adı bulunur", () => {
   const [bow] = Object.entries((texts as unknown as ClientTexts).bases).find(([, en]) => en === "Rider Bow")!;
   expect(base(`Güreşçi Kavurucu ${bow}`, "Büyülü")).toBe("Rider Bow");
   expect(base(`Üstün ${bow}`, "Normal")).toBe("Rider Bow");
+});
+
+test("Türkçe pasif ağacından okunan kart tanınır", () => {
+  const names = new Map(Object.entries((texts as unknown as ClientTexts).passives).map(([tr, en]) => [Array.isArray(en) ? en[0] : en, tr]));
+  const lines = new Map((texts as unknown as ClientTexts).lines.map(([tr, en]) => [en.replace(/[+-]?\{\d+\}/g, "#"), tr]));
+  const turkish = (stat: string) => {
+    const values = stat.match(/[+-]?\d+(?:\.\d+)?/g) ?? [];
+    const found = lines.get(stat.replace(/[+-]?\d+(?:\.\d+)?/g, "#"));
+    return found?.replace(/\{(\d+)\}/g, (_, i) => (values[Number(i)] ?? "").replace("+", "").replace(".", ","));
+  };
+  /** Oyunun kartı: uzun satır ortadan ikiye bölünür. OCR Türkçe harflerin noktalarını kaçırabilir. */
+  const card = (name: string, stats: string[]) => [name, ...stats.flatMap((s) => {
+    const words = s.split(" "), half = Math.ceil(words.length / 2);
+    return s.length > 45 ? [words.slice(0, half).join(" "), words.slice(half).join(" ")] : [s];
+  })].map((text, i): ScreenLine => ({ text, x: 0.5, y: 0.3 + i * 0.02, left: 0.5 - text.length * 0.003, height: 0.015 }));
+  const noise: ScreenLine[] = [{ text: "Pasif Yetenek Ağacı", x: 0.1, y: 0.05, left: 0.05, height: 0.02 }, { text: "Yükseliş", x: 0.9, y: 0.1, left: 0.88, height: 0.02 }];
+  const known = passives as unknown as Passive[];
+  const usable = known.filter(([name, stats, kind]) => kind && names.has(name) && stats.length > 0 && stats.every((s) => turkish(s)));
+  const wrong = usable.filter((_, i) => i % 9 === 0).filter(([name, stats], i) => {
+    const text = (s: string) => (i % 2 ? s.replace(/ı/g, "i").replace(/ğ/g, "g") : s);
+    const screen = client.screen([...noise, ...card(text(names.get(name)!), stats.map((s) => text(turkish(s)!)))]);
+    return passiveFromScreen(screen, known)?.name !== name;
+  });
+  expect(usable.length).toBeGreaterThan(250);
+  expect(wrong.length).toBeLessThan(3);
+}, 60000);
+
+test("Tanınmayan Türkçe satır olduğu gibi kalır", () => {
+  const line = { text: "Merhaba nasılsın kanka", x: 0.5, y: 0.5, left: 0.4, height: 0.01 };
+  expect(client.screen([line])).toEqual([line]);
 });

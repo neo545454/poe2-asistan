@@ -71,34 +71,26 @@ export function moveRoute([x, y, at]: [number, number, number]) {
   if (!frame) slide();
 }
 
-/** Gidilecek ve istenmeyen yerleri ve patlayıcı sırasını Tab haritasının üstüne çizer. */
-export function showRoute(root: HTMLElement, { scale, marks, start, route, path, risky, note }: RouteDrawing) {
+/** Taşların patlatma sırasını ve seçilecek ödülleri Tab haritasının üstüne yazar. Patlayıcıların yolunu oyuncu kendisi çizer. */
+export function showRoute(root: HTMLElement, { scale, marks, start, note }: RouteDrawing) {
   // Pencere sonradan boyutlansa da çizim kaymasın diye ölçek pencereye değil ekran pikseline bağlıdır.
   const svg = s("g", { transform: `scale(${1 / devicePixelRatio})` });
   picture = s("svg", { class: "route" });
   picture.append(svg);
-  if (start && route.length) {
-    const points = [start, ...path].map((p) => p.join(",")).join(" ");
-    svg.append(s("polyline", { points, class: "edge", "stroke-width": 5 * scale }), s("polyline", { points, class: "line", "stroke-width": 2 * scale }));
-  }
   if (start) svg.append(s("rect", { x: start[0] - 6 * scale, y: start[1] - 6 * scale, width: 12 * scale, height: 12 * scale, class: "start" }));
-  for (const { x, y, out, skipped, read, pick } of marks) {
-    const r = 15 * scale;
-    svg.append(skipped
-      ? s("path", { d: `M${x - r} ${y - r}L${x + r} ${y + r}M${x + r} ${y - r}L${x - r} ${y + r}`, class: "mark skipped", "stroke-width": 5 * scale })
-      : s("circle", { cx: x, cy: y, r: 18 * scale, class: out ? "mark out" : "mark", "stroke-width": 3 * scale }));
-    if (skipped || !read) continue;
+  for (const { x, y, order, out, read, pick } of marks) {
+    svg.append(s("circle", { cx: x, cy: y, r: 18 * scale, class: out ? "mark out" : "mark", "stroke-width": 3 * scale }));
+    if (order) {
+      svg.append(
+        s("circle", { cx: x + 38 * scale, cy: y, r: 19 * scale, class: "order", "stroke-width": 2.5 * scale }),
+        s("text", { x: x + 38 * scale, y: y + 10 * scale, "font-size": 29 * scale, "stroke-width": 5 * scale, class: "number" }, String(order)));
+    }
+    if (!read) continue;
     const label = (text: string, down: number, kind: string) =>
-      svg.append(s("text", { x, y: y + down * scale, "font-size": 14 * scale, "stroke-width": 4 * scale, class: kind }, text));
-    label(pick?.[0] ?? "✓", 34, "pick");
-    if (pick?.[1]) label(`→ ${pick[1]}`, 50, "pick rune");
+      svg.append(s("text", { x, y: y + down * scale, "font-size": 18 * scale, "stroke-width": 5 * scale, class: kind }, text));
+    label(pick ? `★ ${pick[0]}` : "✓", 36, "pick");
+    if (pick?.[1]) label(`→ ${pick[1]}`, 55, "pick rune");
   }
-  route.forEach(([x, y], i) => {
-    const kind = risky.includes(i) ? "bomb risky" : "bomb";
-    svg.append(
-      s("circle", { cx: x, cy: y, r: 9 * scale, class: kind, "stroke-width": 1.5 * scale }),
-      s("text", { x, y: y + 4 * scale, "font-size": 12 * scale, class: "number" }, String(i + 1)));
-  });
   root.replaceChildren(picture);
   put();
   if (!note) return;

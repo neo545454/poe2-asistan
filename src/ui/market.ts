@@ -63,8 +63,8 @@ export async function showWanted(root: HTMLElement, wanted: Wanted, settings: Se
   return () => draw();
 }
 
-/** `compare` verilirse item'ın karaktere etkisi de gösterilir. */
-function openMarket(root: HTMLElement, item: Item, search: Search, data: GameData, settings: Settings, top: () => Array<HTMLElement | false>, compare?: string) {
+/** `compare` verilirse item'ın karaktere etkisi, `details` verilirse ilanlardaki item'ların özellikleri de gösterilir ve arama sayfayı kaydırmaz. */
+export function openMarket(root: HTMLElement, item: Item, search: Search, data: GameData, settings: Settings, top: () => Array<HTMLElement | false>, compare?: string, details = false) {
   const results = h("section", { className: "results", ariaLive: "polite" });
   const currency = !!item.tag && !item.isGem;
   const button = h("button", { className: "primary", onclick: () => run() }, t("search"));
@@ -98,7 +98,7 @@ function openMarket(root: HTMLElement, item: Item, search: Search, data: GameDat
         showExchange(results, found, visit);
       } else {
         const found = await api.search(settings.league, buildQuery(search, settings.listing_status));
-        if (found.result.length) await showListings(results, found.id, found.total, found.result, visit);
+        if (found.result.length) await showListings(results, found.id, found.total, found.result, visit, details);
         else results.replaceChildren(...nothing(search, () => { draw(); void run(); }));
       }
     } catch (error) {
@@ -106,7 +106,8 @@ function openMarket(root: HTMLElement, item: Item, search: Search, data: GameDat
       wait = waitSeconds(error);
     }
     busy = site.disabled = false;
-    results.scrollIntoView({ block: "start" });
+    // Rehberde özellikler değiştirilip yeniden aranır; sayfa yerinden oynamaz.
+    if (!details) results.scrollIntoView({ block: "start" });
     countdown(button, wait, t("search"));
   }
 
@@ -283,7 +284,7 @@ function row(filter: Filter, remove: () => void, changed: () => void) {
 
   node.append(
     h("label", {}, box, badge(filter.tier),
-      h("span", { className: "text" }, ...inLanguage(turkish, english)),
+      h("span", { className: "text" }, ...inLanguage(turkish, english), filter.hint && h("small", {}, t(filter.hint))),
       filter.tag && filter.tag !== "explicit" && h("span", { className: `tag ${filter.tag}` }, t(`tag_${filter.tag}` as Key))),
     filter.value !== undefined || (filter.added && filter.option === undefined && (isName || filter.label.includes("#")))
       ? h("span", { className: "range" }, input("min"), input("max")) : "",
@@ -293,9 +294,9 @@ function row(filter: Filter, remove: () => void, changed: () => void) {
 
 type Visit = (seller: string) => void;
 const sellerCell = (name: string, visit: Visit) => h("td", { className: "seller" },
-  h("button", { type: "button", className: "link", title: t("sellerSite", { s: name }), onclick: () => visit(name) }, `${name} ↗`));
+  h("button", { type: "button", className: "link", title: t("sellerSite", { s: name }), onclick: (e: Event) => { e.stopPropagation(); visit(name); } }, `${name} ↗`));
 
-async function showListings(root: HTMLElement, query: string, total: number, ids: string[], visit: Visit) {
+async function showListings(root: HTMLElement, query: string, total: number, ids: string[], visit: Visit, details: boolean) {
   const body = h("tbody");
   const more = h("button", { onclick: () => load() }, t("more"));
   let shown = 0;
@@ -307,7 +308,7 @@ async function showListings(root: HTMLElement, query: string, total: number, ids
       const page = ids.slice(shown, shown + PAGE);
       const { result } = await api.fetch(page, query);
       shown += page.length;
-      body.append(...result.filter((l): l is Listing => !!l).map((l) => listingRow(l, visit)));
+      body.append(...result.filter((l): l is Listing => !!l).flatMap((l) => listingRow(l, visit, details)));
     } catch (error) {
       wait = waitSeconds(error);
       if (!shown) throw error;
@@ -322,12 +323,24 @@ async function showListings(root: HTMLElement, query: string, total: number, ids
     table([t("price"), t("listed"), t("seller")], body), more);
 }
 
-function listingRow({ listing, item }: Listing, visit: Visit) {
+/** İlandaki item'ın değerleri ve özellikleri. Site, oyun terimlerini [Anahtar|Görünen] diye yazar. */
+export function listingLines(item: Listing["item"]): string[] {
+  const plain = (text: string) => text.replace(/\[(?:[^\]|]*\|)?([^\]]*)\]/g, "$1");
+  const mods = [...(item.implicitMods ?? []), ...(item.explicitMods ?? [])].map((m) => plain(typeof m === "string" ? m : m.description));
+  const props = (item.properties ?? []).filter((p) => p.values.length).map((p) => `${plain(p.name)}: ${p.values.map((v) => v[0]).join(", ")}`);
+  return [...props, ...mods];
+}
+
+function listingRow({ listing, item }: Listing, visit: Visit, details: boolean) {
   const price = listing.price;
-  return h("tr", { title: [item.name, item.typeLine].filter(Boolean).join(" ") },
+  const go = details ? { className: "listing", onclick: () => visit(listing.account.name) } : {};
+  const row = h("tr", { ...go, title: details ? t("sellerSite", { s: listing.account.name }) : [item.name, item.typeLine].filter(Boolean).join(" ") },
     h("td", { className: "price" }, price ? `${price.amount} ${price.currency}` : t("noPrice")),
     h("td", {}, age(listing.indexed)),
     sellerCell(listing.account.name, visit));
+  if (!details) return [row];
+  const lines = listingLines(item).map((line) => h("div", {}, ...inLanguage(toTurkish(line), line)));
+  return [row, h("tr", { ...go, className: "listing detail" }, h("td", { colSpan: 3 }, ...lines))];
 }
 
 function showExchange(root: HTMLElement, found: ExchangeResult, visit: Visit) {

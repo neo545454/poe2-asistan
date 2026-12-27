@@ -1,3 +1,4 @@
+import type { Key } from "../i18n";
 import { tradeIds } from "./data";
 import { type Item, type Mod, isArmour, isWeapon } from "./parser";
 
@@ -11,6 +12,8 @@ export interface Filter {
   on: boolean;
   /** Kullanıcının listeden eklediği özellik; item'da olmayabilir. */
   added?: true;
+  /** Neden arandığı (çeviri anahtarı); rehberin önerilerinde yazar. */
+  hint?: Key;
   /** Eklenen özelliğin Türkçesi (# yer tutucularıyla) */
   turkish?: string;
   value?: number;

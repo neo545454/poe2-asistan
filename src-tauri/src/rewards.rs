@@ -4,6 +4,7 @@
 use crate::{
     game::Rect,
     league::{self, Line, Shot},
+    names,
     runes::{Choice, RECIPES},
     trade::{Trade, TradeError},
 };
@@ -86,9 +87,10 @@ pub struct Row {
     exalted: Option<f64>,
     divine: Option<f64>,
     thin: bool,
-    /// Skill fiyatı henüz aranmadı.
     /// Fiyatı bekleniyorsa sırası; 0 şu an aranıyor.
     pending: Option<usize>,
+    /// Expedition'da bu taş için önerilen ödül.
+    pub pick: bool,
 }
 
 pub fn now() -> u64 {
@@ -242,7 +244,7 @@ impl Prices {
                     return None;
                 }
                 let divine = price.map(|p| p.divine * row.amount.unwrap_or(1) as f64);
-                Some(Row { y: row.y, amount: row.amount, exalted: divine.map(|d| d * self.exalted), divine, thin: price.is_some_and(|p| p.thin || row.kind == Kind::AnySkill), pending })
+                Some(Row { y: row.y, amount: row.amount, exalted: divine.map(|d| d * self.exalted), divine, thin: price.is_some_and(|p| p.thin || row.kind == Kind::AnySkill), pending, pick: false })
             })
             .collect();
         Some(rows)
@@ -366,30 +368,38 @@ impl Found {
     }
 }
 
-/// Paneldeki ödüllerin rünleri. `slot`: sarı çerçeveli yuva. Listede olmayan ödül atlanır.
-pub fn choices(found: &[Found], prices: &Prices, slot: usize, now: u64) -> Vec<Choice> {
+/// Satırdaki ödülün listedeki adı, sayısı ve rünleri. Emin olunamazsa boş.
+fn recipe(row: &Found) -> Option<&'static (String, u32, Vec<String>)> {
+    let name = match row.kind {
+        Kind::Skill(level) => format!("{} (Level {level})", row.name),
+        _ => row.name.clone(),
+    };
+    let same = RECIPES.iter().filter(|r| row.amount.is_none_or(|n| n == r.1)).map(|r| &r.0);
+    let name = closest(&name, same.collect::<std::collections::BTreeSet<_>>().into_iter())?;
+    let mut recipes = RECIPES.iter().filter(|r| r.0 == *name && row.amount.is_none_or(|n| n == r.1));
+    let first = recipes.next()?;
+    // Sayısı okunamayan ödülün hangisi olduğu belli değilse tahmin edilmez.
+    recipes.next().is_none().then_some(first)
+}
+
+/// Önerilen ödülün satırının yeri.
+pub fn row_of(found: &[Found], name: &str, amount: u32) -> Option<i32> {
+    found.iter().find(|row| recipe(row).is_some_and(|r| r.0 == name && r.1 == amount)).map(|row| row.y)
+}
+
+/// Paneldeki ödüllerin rünleri. `slots`: sarı çerçeveli yuvalar. Listede olmayan ödül atlanır.
+pub fn choices(found: &[Found], prices: &Prices, slots: &[usize], now: u64) -> Vec<Choice> {
     let rows = prices.price(found, now).unwrap_or_default();
     let choice = |row: &Found| {
-        let name = match row.kind {
-            Kind::Skill(level) => format!("{} (Level {level})", row.name),
-            _ => row.name.clone(),
-        };
-        let same = RECIPES.iter().filter(|r| row.amount.is_none_or(|n| n == r.1)).map(|r| &r.0);
-        let name = closest(&name, same.collect::<std::collections::BTreeSet<_>>().into_iter())?;
-        let mut recipes = RECIPES.iter().filter(|r| r.0 == *name && row.amount.is_none_or(|n| n == r.1));
-        let (name, amount, runes) = recipes.next()?;
-        // Sayısı okunamayan ödülün hangisi olduğu belli değilse tahmin edilmez.
-        if recipes.next().is_some() {
-            return None;
-        }
+        let (name, amount, runes) = recipe(row)?;
         let divine = rows.iter().find(|r| r.y == row.y).and_then(|r| r.divine);
-        Some(Choice { name: name.clone(), amount: *amount, size: runes.len(), gives: runes.get(slot).cloned(), divine })
+        Some(Choice { name: name.clone(), amount: *amount, size: runes.len(), runes: runes.clone(), gives: slots.iter().filter_map(|s| runes.get(*s).cloned()).collect(), divine })
     };
     found.iter().filter_map(choice).collect()
 }
 
 /// Okunan yazıya en yakın bilinen ad. Uzaksa veya iki ad aynı yakınlıktaysa boş; tahmin edilmez.
-fn closest<'a>(name: &str, names: impl Iterator<Item = &'a String>) -> Option<&'a String> {
+pub fn closest<'a>(name: &str, names: impl Iterator<Item = &'a String>) -> Option<&'a String> {
     let (name, level) = key(name);
     let mut best: Option<(usize, &String)> = None;
     let mut tie = false;
@@ -480,7 +490,7 @@ fn rows(lines: &[Line], height: i32) -> Vec<Found> {
     // El yazısı başlık çoğu zaman bozuk ya da iki parça okunur; bir sözcüğünün sağlam kalması yeter.
     let title = lines.iter().any(|line| {
         let text = key(&line.text).0;
-        ["neshape", "combi"].iter().any(|part| text.contains(part)) || distance("runeshapecombinations", &text) <= 8
+        ["neshape", "combi", "runsekli", "kombinas"].iter().any(|part| text.contains(part)) || distance("runeshapecombinations", &text) <= 8
     });
     let mut found: Vec<Found> = lines
         .iter()
@@ -489,6 +499,8 @@ fn rows(lines: &[Line], height: i32) -> Vec<Found> {
         .filter_map(|line| {
             let bare = || has_name(&line.text).then(|| (None, line.text.trim().to_owned(), Kind::Bare));
             let (amount, name, kind) = parse(&line.text).or_else(bare)?;
+            let table = if matches!(kind, Kind::Item | Kind::Bare) { &names::TURKISH.items } else { &names::TURKISH.skills };
+            let name = names::english(&name, table).unwrap_or(name);
             Some(Found { y: (line.y * height as f32) as i32, amount, name, kind })
         })
         .collect();
@@ -500,6 +512,15 @@ fn rows(lines: &[Line], height: i32) -> Vec<Found> {
 /// "Skill Level 20: Hollow Shell", "Skill: Grim Pillars" ve "Support: Scouring Flame" satırlarında sayı 1'dir.
 fn parse(text: &str) -> Option<(Option<u32>, String, Kind)> {
     if let Some((head, name)) = text.split_once(':').filter(|(_, name)| has_name(name)) {
+        // Türkçe oyunda "Yetenek", "Seviye 20 Yetenek" ya da "Yetenek Seviyesi 20"; satırın tam yazılışı görülmedi.
+        let turkish = names::fold(head);
+        if turkish.contains("destek") {
+            return Some((Some(1), name.trim().into(), Kind::Support));
+        }
+        if turkish.contains("yetenek") {
+            let level: String = head.chars().filter(char::is_ascii_digit).collect();
+            return Some((Some(1), name.trim().into(), level.parse().map_or(Kind::AnySkill, Kind::Skill)));
+        }
         let (word, level) = key(head);
         let skill = word.len() <= 8 && word.ends_with("ill");
         let kind = match level {
@@ -540,9 +561,9 @@ fn digit(c: char) -> char {
 }
 
 /// Karşılaştırma için sade ad ve "(Level N)" içindeki seviye.
-fn key(name: &str) -> (String, Option<String>) {
-    let lower = name.to_lowercase();
-    let (name, level) = match lower.rsplit_once("level") {
+pub fn key(name: &str) -> (String, Option<String>) {
+    let lower = names::fold(name);
+    let (name, level) = match lower.rsplit_once("level").or_else(|| lower.rsplit_once("seviye")) {
         Some((name, level)) => (name, Some(level.chars().map(digit).filter(char::is_ascii_digit).collect())),
         None => (lower.as_str(), None),
     };
@@ -550,7 +571,7 @@ fn key(name: &str) -> (String, Option<String>) {
 }
 
 /// İki yazının tamamı arasındaki harf hatası sayısı.
-fn distance(a: &str, b: &str) -> usize {
+pub fn distance(a: &str, b: &str) -> usize {
     let mut row: Vec<usize> = (0..=b.len()).collect();
     for (i, x) in a.bytes().enumerate() {
         let mut diagonal = std::mem::replace(&mut row[0], i + 1);
@@ -605,6 +626,20 @@ mod tests {
         assert_eq!(parse("Trade: Scouring Flame"), None);
         assert_eq!(parse("Monster Level: 65"), None);
         assert_eq!(parse("Required Level 20: Strength"), None);
+    }
+
+    #[test]
+    fn reads_the_turkish_panel() {
+        assert_eq!(parse("Yetenek Seviyesi 20: Boş Kabuk"), Some((Some(1), "Boş Kabuk".into(), Kind::Skill(20))));
+        assert_eq!(parse("Seviye 20 Yetenek: Boş Kabuk"), Some((Some(1), "Boş Kabuk".into(), Kind::Skill(20))));
+        assert_eq!(parse("Yetenek: Boş Kabuk"), Some((Some(1), "Boş Kabuk".into(), Kind::AnySkill)));
+        assert_eq!(parse("Destek: Boş Kabuk"), Some((Some(1), "Boş Kabuk".into(), Kind::Support)));
+        let line = |text: &str, y: f32| Line { text: text.into(), x: 0.8, y, left: 0.62, height: 0.03 };
+        // İkinci ve üçüncü satır İngilizce OCR'ın Türkçe harfleri okuduğu gibi.
+        let found = rows(&[Line { x: 0.4, left: 0.2, ..line("Rün Şekli Kombinasyonları", 0.1) }, line("3x Asil Küre", 0.2), line("lx Av Runu", 0.4), line("1x Sihirsel Akis (Seviye 17)", 0.6), line("1x Regal Orb", 0.8)], 100);
+        assert_eq!(found.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["Regal Orb", "Rune of the Hunt", "Thaumaturgic Flux (Level 17)", "Regal Orb"]);
+        let rows = prices().price(&found, 1000).unwrap();
+        assert!(rows.iter().all(|r| r.divine.is_some()));
     }
 
     #[test]
@@ -831,9 +866,9 @@ mod tests {
         let shot = Shot { w, h, bgra: fs::read(std::env::var("SHOT").unwrap()).unwrap() };
         let at = find_panel(&shot, 1440).unwrap();
         let area = crate::runes::panel_area(at, Rect { x: 0, y: 0, w, h: 1440 });
-        let slot = crate::runes::gold_slot(&crop(&shot, area), 1.0);
-        println!("sarı yuva {slot:?} alan {area:?} {at:?}");
-        for c in choices(&read(&crop(&shot, at)), &Prices::default(), slot.unwrap(), now()) {
+        let slots = crate::runes::gold_slots(&crop(&shot, area), 1.0);
+        println!("sarı yuvalar {slots:?} alan {area:?} {at:?}");
+        for c in choices(&read(&crop(&shot, at)), &Prices::default(), &slots, now()) {
             println!("{c:?}");
         }
     }
