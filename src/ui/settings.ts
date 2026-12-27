@@ -28,7 +28,7 @@ export function settingFields(settings: Settings) {
 
   const hotkey = (key: HotkeyName) => hotkeyButton(settings, key, save, () => (status.textContent = t("hotkey_invalid")));
 
-  const number = (key: "range_percent" | "unique_least" | "route_bonus" | "route_radius_bonus", min: number, max: number) => {
+  const number = (key: "range_percent" | "unique_least", min: number, max: number) => {
     const node = h("input", {
       type: "number", min: String(min), max: String(max), value: String(settings[key]),
       onchange: () => {
@@ -41,20 +41,7 @@ export function settingFields(settings: Settings) {
   };
 
   /** Sürgü; oynatırken kaydeder ki çizili rota hemen yenilensin. */
-  const slider = (key: "route_reach", min: number, max: number) => {
-    let timer: number | undefined;
-    const shown = h("output", {}, `%${settings[key]}`);
-    const node = h("input", {
-      type: "range", min: String(min), max: String(max), value: String(settings[key]),
-      oninput: () => {
-        shown.textContent = `%${node.value}`;
-        clearTimeout(timer);
-        timer = window.setTimeout(() => void save({ [key]: Number(node.value) }), 150);
-      },
-    });
-    return [node, new Text(" "), shown];
-  };
-  return { status, save, select, field, hotkey, number, slider };
+  return { status, save, select, field, hotkey, number };
 }
 
 export function showSettings(root: HTMLElement, settings: Settings) {

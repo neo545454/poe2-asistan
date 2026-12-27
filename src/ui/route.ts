@@ -72,14 +72,13 @@ export function moveRoute([x, y, at]: [number, number, number]) {
 }
 
 /** Taşların patlatma sırasını ve seçilecek ödülleri Tab haritasının üstüne yazar. Patlayıcıların yolunu oyuncu kendisi çizer. */
-export function showRoute(root: HTMLElement, { scale, marks, start, note }: RouteDrawing) {
+export function showRoute(root: HTMLElement, { scale, marks, note }: RouteDrawing) {
   // Pencere sonradan boyutlansa da çizim kaymasın diye ölçek pencereye değil ekran pikseline bağlıdır.
   const svg = s("g", { transform: `scale(${1 / devicePixelRatio})` });
   picture = s("svg", { class: "route" });
   picture.append(svg);
-  if (start) svg.append(s("rect", { x: start[0] - 6 * scale, y: start[1] - 6 * scale, width: 12 * scale, height: 12 * scale, class: "start" }));
-  for (const { x, y, order, out, read, pick } of marks) {
-    svg.append(s("circle", { cx: x, cy: y, r: 18 * scale, class: out ? "mark out" : "mark", "stroke-width": 3 * scale }));
+  for (const { x, y, order, pick } of marks) {
+    svg.append(s("circle", { cx: x, cy: y, r: 18 * scale, class: "mark", "stroke-width": 3 * scale }));
     if (order) {
       svg.append(
         s("circle", { cx: x + 38 * scale, cy: y, r: 19 * scale, class: "order", "stroke-width": 2.5 * scale }),
@@ -87,11 +86,7 @@ export function showRoute(root: HTMLElement, { scale, marks, start, note }: Rout
     }
     const label = (text: string, down: number, kind: string) =>
       svg.append(s("text", { x, y: y + down * scale, "font-size": 18 * scale, "stroke-width": 5 * scale, class: kind }, text));
-    if (!read) {
-      label("?", 38, "pick rune");
-      continue;
-    }
-    label(pick ? `★ ${pick[0]}` : "✓", 36, "pick");
+    if (pick) label(`★ ${pick[0]}`, 36, "pick");
     if (pick?.[1]) label(`→ ${pick[1]}`, 55, "pick rune");
   }
   root.replaceChildren(picture);

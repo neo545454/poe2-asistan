@@ -2,7 +2,7 @@
 //! Ölçüler, 1440 piksel yüksekliğindeki ekrana göredir.
 
 use crate::{game::Rect, league::Shot, runes::Stone};
-use std::{collections::HashSet, sync::LazyLock};
+use std::sync::LazyLock;
 
 const SIZE: usize = 27;
 const HALF: i32 = SIZE as i32 / 2;
@@ -20,8 +20,6 @@ pub enum Kind {
 
 /// İşaretlerin yumuşatılmış görüntüsü (BGRA, saydam yerler karşılaştırılmaz) ve en fazla fark.
 const KINDS: [(Kind, f32); 5] = [(Kind::Remnant, 25.0), (Kind::Flag, 23.0), (Kind::Chest, 15.0), (Kind::Chest, 15.5), (Kind::Chest, 15.5)];
-/// Dosyada harita işaretlerinden sonra geri alma okunun görüntüsü gelir.
-const ARROW: usize = KINDS.len();
 static ICONS: LazyLock<Vec<[u8; SIZE * SIZE * 4]>> =
     LazyLock::new(|| include_bytes!("map-icons.bin").chunks_exact(SIZE * SIZE * 4).map(|c| c.try_into().unwrap()).collect());
 
@@ -119,13 +117,6 @@ fn search(soft: &[u8], shot: &Shot, scale: f32, icon: &[u8], most: f32, areas: &
     found
 }
 
-/// Patlayıcı sayısının sağındaki geri alma okunun yeri (görüntünün pikseli).
-pub fn undo_arrow(shot: &Shot, scale: f32) -> Option<(i32, i32)> {
-    let soft = soften(shot);
-    let area = (shot.w / 4, shot.h * 3 / 4, shot.w * 3 / 4, shot.h);
-    search(&soft, shot, scale, &ICONS[ARROW], 9.0, &[area]).into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, x, y)| (x, y))
-}
-
 /// Haritayı izlemek için ekranın bakılacak parçası: en çok bilinen işareti içeren yer. Yeterli işaret yoksa boş.
 pub fn busiest(icons: &[Icon], (w, h): (i32, i32), scale: f32) -> Option<Rect> {
     let (cw, ch) = (w * 2 / 5, h / 2);
@@ -176,53 +167,14 @@ pub struct Place {
     seen: u32,
 }
 
-/// Görülen alan bu boyda karelerle tutulur.
-const CELL: f32 = 40.0;
-/// Bulunan her işaretin çevresi bu kadar uzağa dek görülünce harita okunmuş sayılır; sonraki işaret bundan uzakta olmaz.
-const AROUND_ICON: f32 = 240.0;
-/// Haritanın kenarında duvarın arkası hiç görünmez; çevrenin yüzde bu kadarı görülünce okuma biter.
-const ENOUGH: usize = 90;
-
 /// Şimdiye kadar görülen işaretler. Yerler ilk görüntüye göredir; `offset` haritanın o zamandan beri ne kadar kaydığıdır.
 #[derive(Default)]
 pub struct Survey {
     pub places: Vec<Place>,
     pub offset: (f32, f32),
-    cells: HashSet<(i32, i32)>,
 }
 
 impl Survey {
-    /// Ekranda haritanın göründüğü alanı görülmüş sayar.
-    pub fn saw(&mut self, [left, top, right, bottom]: [f32; 4]) {
-        let first = |v: f32| (v / CELL).ceil() as i32;
-        let last = |v: f32| (v / CELL).floor() as i32;
-        for y in first(top - self.offset.1)..last(bottom - self.offset.1) {
-            self.cells.extend((first(left - self.offset.0)..last(right - self.offset.0)).map(|x| (x, y)));
-        }
-    }
-
-    /// Haritanın yüzde kaçı okundu: bulunan işaretlerin çevresindeki karelerin görülenleri.
-    pub fn percent(&self) -> u32 {
-        let reach = (AROUND_ICON / CELL) as i32;
-        let mut wanted = HashSet::new();
-        for place in self.places.iter().filter(|p| p.seen > 1) {
-            let (cx, cy) = ((place.icon.x / CELL).floor() as i32, (place.icon.y / CELL).floor() as i32);
-            for dy in -reach..=reach {
-                wanted.extend((-reach..=reach).filter(|dx| dx * dx + dy * dy <= reach * reach).map(|dx| (cx + dx, cy + dy)));
-            }
-        }
-        if wanted.is_empty() {
-            return 0;
-        }
-        let seen = wanted.iter().filter(|c| self.cells.contains(c)).count();
-        (seen * 100 * 100 / (wanted.len() * ENOUGH)).min(100) as u32
-    }
-
-    /// Görülen remnant, işaret bayrağı ve sandıkların sayısı.
-    pub fn counts(&self) -> [usize; 3] {
-        [Kind::Remnant, Kind::Flag, Kind::Chest].map(|kind| self.places.iter().filter(|p| p.icon.kind == kind && p.seen > 1).count())
-    }
-
     /// Yeni görüntüyü eskisiyle eşleştirir. Harita açık değilse ya da başka bir haritaysa false.
     pub fn update(&mut self, icons: &[Icon]) -> bool {
         if icons.len() < 3 {
@@ -289,11 +241,6 @@ impl Survey {
     pub fn local(&self, x: f32, y: f32) -> (f32, f32) {
         (x - self.offset.0, y - self.offset.1)
     }
-
-    /// Birden çok kez görülmüş işaretler: remnant'lar ya da geri kalanlar.
-    pub fn wanted(&self, remnants: bool) -> impl Iterator<Item = &Place> {
-        self.places.iter().filter(move |p| p.seen > 1 && (p.icon.kind == Kind::Remnant) == remnants)
-    }
 }
 
 #[cfg(test)]
@@ -326,7 +273,7 @@ mod tests {
         let moved: Vec<_> = places.iter().map(|(k, x, y)| (*k, x + 31, y - 17)).chain([(0, 350, 250)]).collect();
         assert!(survey.update(&find(&draw(400, 300, &moved), 1.0, None)));
         assert!((survey.offset.0 - 31.0).abs() < 1.5 && (survey.offset.1 + 17.0).abs() < 1.5, "{:?}", survey.offset);
-        assert_eq!((survey.places.len(), survey.wanted(true).count(), survey.wanted(false).count()), (7, 2, 4));
+        assert_eq!(survey.places.len(), 7);
         // Geç gelen eski bir tarama yeni işareti ekler ama haritayı geri kaydırmaz.
         let old: Vec<_> = first.iter().copied().chain([Icon { kind: Kind::Remnant, x: 20.0, y: 280.0 }]).collect();
         let at = survey.offset;
@@ -347,31 +294,6 @@ mod tests {
         assert_eq!(busiest(&icons, (1000, 1000), 1.0), None);
     }
 
-    #[test]
-    fn knows_when_the_whole_map_was_seen() {
-        let icon = |x, y| Icon { kind: Kind::Remnant, x, y };
-        let icons = [icon(300.0, 300.0), icon(500.0, 300.0), icon(700.0, 400.0)];
-        let mut survey = Survey::default();
-        assert_eq!(survey.percent(), 0);
-        for _ in 0..2 {
-            assert!(survey.update(&icons));
-        }
-        survey.saw([0.0, 0.0, 800.0, 700.0]);
-        assert!((60..100).contains(&survey.percent()), "{}", survey.percent());
-        // Oyuncu sağa yürüdü: harita sola kaydı.
-        assert!(survey.update(&icons.map(|i| Icon { x: i.x - 260.0, ..i })));
-        survey.saw([0.0, 0.0, 800.0, 700.0]);
-        assert_eq!((survey.percent(), survey.counts()), (100, [3, 0, 0]));
-        // Duvarın arkasında kalan ince bir şerit okumayı bitmemiş göstermez.
-        survey.cells.retain(|(x, _)| *x > 2);
-        assert_eq!(survey.percent(), 100);
-        // Kenarda yeni bir işaret çıkarsa okunacak yer yeniden artar.
-        for _ in 0..2 {
-            assert!(survey.update(&[icon(240.0, 300.0), icon(440.0, 400.0), icon(790.0, 650.0), icon(40.0, 300.0)]));
-        }
-        assert!(survey.percent() < 100);
-    }
-
     /// Kaydedilmiş görüntünün üstünde küçük bir ekranı gezdirir: SHOT (ham BGRA), SHOT_SIZE=1657x1256
     #[test]
     #[ignore]
@@ -388,13 +310,12 @@ mod tests {
             let view = crate::rewards::crop(&shot, crate::game::Rect { x, y, w: vw, h: vh });
             let icons = if step % 8 > 1 { find(&view, 1.0, Some(&survey.expected())) } else { find(&view, 1.0, None) };
             assert!(survey.update(&icons), "adım {step}");
-            survey.saw([0.0, 0.0, vw as f32, vh as f32]);
             worst = worst.max((survey.offset.0 + x as f32).abs()).max((survey.offset.1 + y as f32).abs());
             if step % 20 == 0 {
-                println!("adım {step}: %{} {:?}", survey.percent(), survey.counts());
+                println!("adım {step}: {}", survey.places.len());
             }
         }
-        println!("en büyük kayma hatası {worst:.1} piksel; toplam {:?}, tek görüntüde {}", survey.counts(), all.len());
+        println!("en büyük kayma hatası {worst:.1} piksel; toplam {}, tek görüntüde {}", survey.places.len(), all.len());
         assert!(worst < 3.0);
     }
 

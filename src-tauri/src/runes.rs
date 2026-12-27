@@ -19,6 +19,10 @@ const WIDTH: f32 = 680.0;
 const DIVINE: f64 = 0.01;
 /// Sırası bilinmeyen taştan sonra patlayacağı varsayılan taşlar.
 const LATER: usize = 3;
+/// Sırası kesin hesaplanacak en çok taş.
+const EXACT: usize = 14;
+/// En çok rünlü taş, toplam kazanç bu orandan fazla düşmüyorsa sona bırakılır: önem sayıları tahmindir, küçük farklar anlam taşımaz.
+const CLOSE: f64 = 0.95;
 /// Paneli açılmamış taşın dalgaları bilinmez; ortalama sayılır.
 pub const UNREAD: Worth = Worth { waves: 3.0, own: 0, gives: 0, read: false };
 
@@ -144,11 +148,18 @@ impl Stone {
         seen.choices.iter().filter(known).count() * 2 >= seen.choices.len()
     }
 
-    /// Sırası bilinmezken seçilecek ödül: ardından okunmamış birkaç taş varmış gibi.
+    /// Seçilecek ödül: fiyatı ile taşın kendi ganimeti ve ardından patlayacak birkaç taşa kattığı birlikte en çok olan.
     pub fn alone(&self) -> Option<&Choice> {
-        let mut line = vec![(0, Some(self))];
-        line.extend((1..=LATER).map(|at| (at, None)));
-        choose(&line)[0]
+        let total = |c: &Choice| {
+            let mut passed = Passed::default().and(&c.worth());
+            let mut gain = c.worth().gain(&Passed::default());
+            for _ in 0..LATER {
+                gain += UNREAD.gain(&passed);
+                passed = passed.and(&UNREAD);
+            }
+            c.price() + gain * DIVINE
+        };
+        self.choices.iter().max_by(|a, b| total(a).total_cmp(&total(b)).then(a.price().total_cmp(&b.price())))
     }
 
     pub fn worth(&self) -> Worth {
@@ -156,38 +167,50 @@ impl Stone {
     }
 }
 
-/// Taşlarda seçilecek ödüller. `line`: her taşı patlatan patlayıcının sırası ve okunduysa kendisi.
-/// Ödüllerin fiyatı ile bütün taşların kazancı birlikte en çok olsun diye, her taşın seçimi ötekilere bakılarak düzeltilir.
-pub fn choose<'a>(line: &[(usize, Option<&'a Stone>)]) -> Vec<Option<&'a Choice>> {
-    let richest = |s: &'a Stone| s.choices.iter().max_by(|a, b| a.price().total_cmp(&b.price()).then(a.size.cmp(&b.size)));
-    let mut picked: Vec<Option<&Choice>> = line.iter().map(|(_, stone)| stone.and_then(richest)).collect();
-    let mut order: Vec<usize> = (0..line.len()).collect();
-    order.sort_by_key(|i| line[*i].0);
-    let total = |picked: &[Option<&Choice>]| {
-        let worth = |i: usize| picked[i].map_or(UNREAD, Choice::worth);
-        let (mut passed, mut sum) = (Passed::default(), 0.0);
-        // Aynı patlamayla açılan taşlar birbirine rün geçirmez.
-        for same in order.chunk_by(|a, b| line[*a].0 == line[*b].0) {
-            sum += same.iter().map(|i| worth(*i).gain(&passed) * DIVINE + picked[*i].map_or(0.0, Choice::price)).sum::<f64>();
-            passed = same.iter().fold(passed, |all, i| all.and(&worth(*i)));
-        }
-        sum
-    };
-    let mut most = total(&picked);
-    for _ in 0..6 {
-        let before = most;
-        for i in 0..line.len() {
-            for choice in line[i].1.iter().flat_map(|s| &s.choices) {
-                let old = picked[i].replace(choice);
-                let now = total(&picked);
-                if now > most + 1e-9 { most = now } else { picked[i] = old }
-            }
-        }
-        if most <= before {
-            break;
+/// Taşların en çok kazandıran patlatma sırası. Bir taşın kazancı yalnızca önündekilerin hangileri olduğuna bağlıdır;
+/// bu yüzden her küme için en iyi son taşı bulmak yeter (dinamik programlama).
+pub fn order(stones: &[Worth]) -> Vec<usize> {
+    let mut all: Vec<usize> = (0..stones.len()).collect();
+    let alone = |i: &usize| stones[*i].gain(&Passed::default());
+    all.sort_by(|a, b| alone(a).total_cmp(&alone(b)));
+    // Hesabın süresi taş sayısıyla katlanır; fazlasının en değersizleri başa konur.
+    let rest = all.split_off(all.len().saturating_sub(EXACT));
+    let (mut line, n) = (all, rest.len());
+    let before = line.iter().fold(Passed::default(), |p, i| p.and(&stones[*i]));
+    let mut passed = vec![before; 1 << n];
+    let mut best = vec![(0.0f64, 0usize); 1 << n];
+    for set in 1..1usize << n {
+        let first = set.trailing_zeros() as usize;
+        passed[set] = passed[set & (set - 1)].and(&stones[rest[first]]);
+        let ends = (0..n).filter(|i| set >> i & 1 == 1).map(|i| {
+            let others = set & !(1 << i);
+            (best[others].0 + stones[rest[i]].gain(&passed[others]), i)
+        });
+        // Eşitlikte tek başına daha değerli olan sona kalır.
+        best[set] = ends.max_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1))).unwrap_or_default();
+    }
+    let mut set = (1usize << n) - 1;
+    let mut end = Vec::new();
+    while set != 0 {
+        let last = best[set].1;
+        end.push(rest[last]);
+        set &= !(1 << last);
+    }
+    line.extend(end.into_iter().rev());
+    if let Some(at) = (0..line.len()).max_by(|a, b| stones[line[*a]].waves.total_cmp(&stones[line[*b]].waves)) {
+        let mut last = line.clone();
+        let biggest = last.remove(at);
+        last.push(biggest);
+        if total(stones, &last) >= total(stones, &line) * CLOSE {
+            return last;
         }
     }
-    picked
+    line
+}
+
+/// Taşlar bu sırayla patlayınca toplam kazanç.
+fn total(stones: &[Worth], line: &[usize]) -> f64 {
+    line.iter().fold((0.0, Passed::default()), |(sum, passed), i| (sum + stones[*i].gain(&passed), passed.and(&stones[*i]))).0
 }
 
 /// Ekranda açılan bir taş paneli.
@@ -243,20 +266,40 @@ mod tests {
     }
 
     #[test]
-    fn picks_what_pays_most_along_the_line() {
-        let given = |name: &str, size: usize, gives: &str, divine: f64| Choice { runes: vec![gives.into()], ..choice(name, size, gives, divine) };
-        let giver = Stone { choices: vec![given("Pahalı", 4, "Cold", 0.3), given("Geçiren", 4, "Opulent", 0.1)] };
-        let big = Stone { choices: vec![choice("Uzun", 7, "", 0.2), choice("Kısa", 3, "", 0.25)] };
-        let names = |line: &[(usize, Option<&Stone>)]| choose(line).iter().map(|c| c.map_or("-".into(), |c| c.name.clone())).collect::<Vec<_>>();
-        // Ardında büyük taş varken Opulent geçirilir. Fiyatlar yakınsa çok dalgalı ödül seçilir.
-        assert_eq!(names(&[(3, Some(&giver)), (9, Some(&big)), (5, None)]), ["Geçiren", "Uzun", "-"]);
+    fn picks_what_pays_most() {
+        let given = |name: &str, gives: &str, divine: f64| Choice { runes: vec![gives.into()], ..choice(name, 4, gives, divine) };
+        let best = |choices: Vec<Choice>| Stone { choices }.alone().unwrap().name.clone();
+        assert_eq!(best(vec![given("Pahalı", "Cold", 0.1), given("Geçiren", "Opulent", 0.05)]), "Geçiren");
         // Çok değerli ödül rün için harcanmaz.
-        let rich = Stone { choices: vec![given("Pahalı", 4, "Cold", 9.0), given("Geçiren", 4, "Opulent", 0.1)] };
-        assert_eq!(names(&[(3, Some(&rich)), (9, Some(&big))]), ["Pahalı", "Uzun"]);
-        assert_eq!(rich.alone().unwrap().name, "Pahalı");
-        // Opulent'i önceki taş geçirdiyse ikincisi pahalı ödülü alır.
-        assert_eq!(names(&[(1, Some(&giver)), (2, Some(&giver)), (9, Some(&big))]).iter().filter(|n| *n == "Geçiren").count(), 1);
+        assert_eq!(best(vec![given("Pahalı", "Cold", 9.0), given("Geçiren", "Opulent", 0.05)]), "Pahalı");
         assert!(RUNES.len() <= 64 && RUNES[0] == "Opulent");
+    }
+
+    #[test]
+    fn orders_the_chosen_stones() {
+        let stone = |size: usize, own: &[&str], gives: &[&str]| {
+            let set = |r: &[&str]| bits(&r.iter().map(|r| r.to_string()).collect::<Vec<_>>());
+            Worth { waves: size as f64 - 1.0, own: set(own), gives: set(gives), read: true }
+        };
+        // Opulent geçiren küçük taş başa, en çok rünlü olan sona.
+        assert_eq!(order(&[stone(7, &["Bond", "Power", "Wisdom"], &["Power"]), stone(4, &["Fire"], &["Fire"]), stone(3, &["Opulent"], &["Opulent"]), stone(5, &["Cold"], &[])]), [2, 1, 3, 0]);
+        assert_eq!((order(&[]), order(&[stone(3, &[], &[])])), (vec![], vec![0]));
+        assert_eq!(order(&vec![stone(4, &["Time"], &["Time"]); 20]).len(), 20);
+        // Bütün sıraları tek tek denemekle aynı sonuç.
+        let stones = [stone(6, &["Opulent"], &["Opulent"]), stone(4, &["Power"], &["Power"]), stone(3, &["Time"], &["Time"]), stone(5, &["Oath"], &["Oath"]), stone(8, &["Death"], &[]), stone(3, &[], &[])];
+        fn every(left: Vec<usize>, line: Vec<usize>, all: &mut Vec<Vec<usize>>) {
+            if left.is_empty() {
+                all.push(line);
+                return;
+            }
+            for i in &left {
+                every(left.iter().copied().filter(|j| j != i).collect(), line.iter().copied().chain([*i]).collect(), all);
+            }
+        }
+        let mut all = Vec::new();
+        every((0..6).collect(), vec![], &mut all);
+        let most = all.iter().map(|l| total(&stones, l)).fold(0.0, f64::max);
+        assert!(all.len() == 720 && (total(&stones, &order(&stones)) - most).abs() < 1e-9);
     }
 
     /// Oyundan bir panel: Earth geçiren ucuz Regal Orb önerilmişti, oysa Earth ganimete bir şey katmaz.

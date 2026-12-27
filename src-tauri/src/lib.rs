@@ -11,12 +11,10 @@ mod names;
 mod patches;
 mod pob;
 mod rewards;
-mod route;
 mod runes;
 mod settings;
 mod trade;
 mod uniques;
-mod walls;
 
 use serde::Serialize;
 use serde_json::Value;
@@ -95,7 +93,7 @@ fn get_settings(app: State<App>) -> Settings {
 #[tauri::command]
 fn save_settings(handle: AppHandle, app: State<App>, settings: Settings) -> Result<(), String> {
     let mut keys = Vec::new();
-    for key in [&settings.price_hotkey, &settings.translate_hotkey, &settings.app_hotkey, &settings.survey_hotkey, &settings.detonator_hotkey] {
+    for key in [&settings.price_hotkey, &settings.translate_hotkey, &settings.app_hotkey, &settings.survey_hotkey, &settings.finish_hotkey] {
         let key = Shortcut::from_str(key).map_err(|_| "hotkey_invalid")?;
         if keys.contains(&key) {
             return Err("hotkey_same".into());
@@ -113,6 +111,12 @@ fn save_settings(handle: AppHandle, app: State<App>, settings: Settings) -> Resu
 #[tauri::command]
 fn survey(app: State<App>, start: bool) {
     let _ = app.expedition.send(if start { expedition::Action::Start } else { expedition::Action::Stop });
+}
+
+/// Paneli açılmış taşları sıralar.
+#[tauri::command]
+fn finish_survey(app: State<App>) {
+    let _ = app.expedition.send(expedition::Action::Finish);
 }
 
 #[tauri::command]
@@ -521,8 +525,8 @@ fn watch_game(handle: AppHandle) {
         if in_game {
             let app = handle.state::<App>();
             let settings = app.settings.lock().unwrap();
-            let detonator = app.surveying.load(Ordering::SeqCst).then_some(&settings.detonator_hotkey);
-            for key in [Some(&settings.survey_hotkey), detonator].into_iter().flatten().filter_map(|key| Shortcut::from_str(key).ok()) {
+            let finish = app.surveying.load(Ordering::SeqCst).then_some(&settings.finish_hotkey);
+            for key in [Some(&settings.survey_hotkey), finish].into_iter().flatten().filter_map(|key| Shortcut::from_str(key).ok()) {
                 if !wanted.contains(&key) {
                     wanted.push(key);
                 }
@@ -754,7 +758,7 @@ fn on_shortcut(handle: &AppHandle, shortcut: &Shortcut) {
         let s = app.settings.lock().unwrap();
         let is = |key: &str| Shortcut::from_str(key).ok() == Some(*shortcut);
         let used = [&s.price_hotkey, &s.translate_hotkey, &s.app_hotkey].iter().any(|key| is(key));
-        let keys = [(&s.survey_hotkey, expedition::Action::Read), (&s.detonator_hotkey, expedition::Action::Detonator)];
+        let keys = [(&s.survey_hotkey, expedition::Action::Read), (&s.finish_hotkey, expedition::Action::Finish)];
         let found = keys.into_iter().find(|(key, _)| !used && is(key)).map(|(_, action)| action);
         found
     };
@@ -809,7 +813,7 @@ pub fn run() {
             get_settings,
             save_settings,
             survey,
-            survey_status, get_leagues,
+            finish_survey, survey_status, get_leagues,
             trade_search,
             trade_exchange,
             trade_fetch,
