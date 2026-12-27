@@ -164,6 +164,12 @@ fn press(keys: &[VIRTUAL_KEY]) {
     unsafe { SendInput(&up, size_of::<INPUT>() as i32) };
 }
 
+/// İngilizce oyunda item metni hep bu satırlardan biriyle başlar. Öteki dillerde (Türkçe dahil) bölüm çizgilerinden tanınır.
+fn is_item(text: &str) -> bool {
+    let text = text.trim_start();
+    text.starts_with("Item Class: ") || text.starts_with("Rarity: ") || text.lines().any(|line| line.trim() == "--------")
+}
+
 fn wait_for_copy(before: u32, limit: Duration) -> Option<String> {
     let start = Instant::now();
     while start.elapsed() < limit {
@@ -172,7 +178,8 @@ fn wait_for_copy(before: u32, limit: Duration) -> Option<String> {
             // Oyun panoyu henüz bırakmamış olabilir.
             for _ in 0..5 {
                 if let Ok(text) = arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
-                    if !text.trim().is_empty() {
+                    // Pano başka bir programın veya eski bir kopyanın metniyle de değişebilir; oyununki beklenir.
+                    if is_item(&text) {
                         return Some(text);
                     }
                 }
@@ -183,10 +190,14 @@ fn wait_for_copy(before: u32, limit: Duration) -> Option<String> {
     None
 }
 
-/// Farenin altındaki şeyin metnini oyuna kopyalatır ve eski pano metnini geri koyar.
+/// Farenin altındaki item'ın metnini oyuna kopyalatır ve eski pano metnini geri koyar.
 /// `first` ve `second`: ayrıntılı ve düz kopyalama tuşlarından sonra beklenecek süre (ms).
 pub fn copy_hovered(first: u64, second: u64) -> Option<String> {
     let old = arboard::Clipboard::new().and_then(|mut c| c.get_text()).ok();
+    // Panoda önceden duran item yeni kopyalanmış sanılmasın.
+    if old.is_some() {
+        let _ = arboard::Clipboard::new().and_then(|mut c| c.clear());
+    }
     let before = unsafe { GetClipboardSequenceNumber() };
     press(&[VK_CONTROL, VK_MENU, VK_C]);
     let mut text = wait_for_copy(before, Duration::from_millis(first));
@@ -194,7 +205,7 @@ pub fn copy_hovered(first: u64, second: u64) -> Option<String> {
         press(&[VK_CONTROL, VK_C]);
         text = wait_for_copy(before, Duration::from_millis(second));
     }
-    if let (Some(_), Some(old)) = (&text, old) {
+    if let Some(old) = old {
         let _ = arboard::Clipboard::new().and_then(|mut c| c.set_text(old));
     }
     text
@@ -210,6 +221,15 @@ mod tests {
         let half = (HD.h as f64 * 0.2) as i32;
         let c = cursor.0.clamp(half, HD.w - half);
         x < c + half && x + w > c - half
+    }
+
+    #[test]
+    fn only_item_text_counts_as_a_copy() {
+        assert!(is_item("Item Class: Bows\r\nRarity: Rare"));
+        assert!(is_item("Rarity: Gem\nFireball"));
+        assert!(is_item("Baska dilde baslik\r\n--------\r\nozellik"));
+        assert!(!is_item("bu metin bir item değil"));
+        assert!(!is_item(""));
     }
 
     #[test]

@@ -1,5 +1,5 @@
 import { type ExchangeResult, type Listing, type Settings, type TradeError, type Wanted, api } from "../api";
-import { type GameData, loadData, loadDescriptions } from "../core/data";
+import { type GameData, englishItem, isForeignItem, loadData, loadDescriptions } from "../core/data";
 import { type Item, type Mod, parseItem } from "../core/parser";
 import { type Filter, type Search, buildExchange, buildQuery, createSearch, resultUrl, siteUrl } from "../core/query";
 import { toTurkish } from "../core/turkish";
@@ -18,11 +18,12 @@ const MAX_URL = 2000;
 const HAVE = ["exalted", "divine"];
 
 /** Item metnini gösterir ve "Ara"ya basılana kadar siteye hiçbir istek göndermez. Dönen işlev, dil değişince pencereyi seçimleri bozmadan yeniden çizer. */
-export async function showMarket(root: HTMLElement, text: string, settings: Settings): Promise<() => void> {
-  const [data] = await Promise.all([loadData(), loadDescriptions()]);
+export async function showMarket(root: HTMLElement, copied: string, settings: Settings): Promise<() => void> {
+  const [data, text] = await Promise.all([loadData(), englishItem(copied), loadDescriptions()]);
   const item = parseItem(text, data);
   if (!item) {
-    const draw = () => root.replaceChildren(message(t("notItem")));
+    const draw = () => root.replaceChildren(...(isForeignItem(text)
+      ? [message(t("foreignItem")), h("p", { className: "note text" }, text)] : [message(t("notItem"))]));
     draw();
     return draw;
   }

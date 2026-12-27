@@ -1,4 +1,4 @@
-import { type GameData, type Matcher, type Stat, isArmour, isWeapon } from "./data";
+import { type GameData, type Matcher, type Stat, isArmour, isItemText, isWeapon } from "./data";
 
 import { plain } from "./turkish";
 
@@ -48,8 +48,6 @@ const average = (text: string) => {
   const [min, max = min] = text.split("-").map(num);
   return (min + max) / 2;
 };
-
-export const isItemText = (text: string) => /^(Item Class|Rarity): /.test(text.trimStart());
 
 export function parseItem(text: string, data: GameData): Item | undefined {
   if (!isItemText(text)) return;

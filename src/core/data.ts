@@ -1,3 +1,4 @@
+import { ClientTurkish } from "./client-tr";
 import type { Term } from "./keywords";
 import type { Passive } from "./passive";
 import type { GemName } from "./screen";
@@ -126,6 +127,10 @@ function push<K, V>(map: Map<K, V[]>, key: K, value: V) {
   else map.set(key, [value]);
 }
 
+export const isItemText = (text: string) => /^(Item Class|Rarity): /.test(text.trimStart());
+/** Oyunun İngilizce dışındaki dilde kopyaladığı item: bölüm çizgileri var, başlığı tanınmıyor. */
+export const isForeignItem = (text: string) => !isItemText(text) && /^-{8}\s*$/m.test(text);
+
 const get = (name: string) => fetch(`/data/${name}.json`).then((r) => r.json());
 
 export let gemNames: GemName[] = [];
@@ -155,6 +160,14 @@ export function loadDescriptions(): Promise<void> {
     addGemLines(uniques);
     addGemLines(lines);
   }));
+}
+
+let client: Promise<ClientTurkish> | undefined;
+/** Türkçe oyundan kopyalanan item'ın İngilizcesi; başka metinler olduğu gibi döner. Sözlük yalnızca gerekince okunur. */
+export async function englishItem(text: string): Promise<string> {
+  if (!isForeignItem(text)) return text;
+  client ??= get("client-tr").then((texts) => new ClientTurkish(texts));
+  return (await client).item(text) ?? text;
 }
 
 let loading: Promise<GameData> | undefined;

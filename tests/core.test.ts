@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { cardFromText } from "../src/core/card";
-import { GameData } from "../src/core/data";
+import { GameData, isForeignItem } from "../src/core/data";
 import { highlightParts } from "../src/core/highlight";
 import { parseItem } from "../src/core/parser";
 import { buildExchange, buildQuery, createSearch, limits, siteUrl } from "../src/core/query";
@@ -767,4 +767,10 @@ test("Expedition rotası harita kayarken onunla ilerler, durunca yerine oturur",
   // Harita başka yere atladı.
   motion.measure(900, 0, 1220);
   expect(motion.place(1222)).toEqual([900, 0, false]);
+});
+
+test("İngilizce olmayan item metni ayırt edilir", () => {
+  expect(isForeignItem("Başka dilde başlık\r\n--------\r\nözellik")).toBe(true);
+  expect(isForeignItem("Item Class: Bows\n--------\nx")).toBe(false);
+  expect(isForeignItem("rastgele yazı")).toBe(false);
 });

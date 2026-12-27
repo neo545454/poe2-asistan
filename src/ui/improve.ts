@@ -15,6 +15,8 @@ const PARTS = ["passives", "supports", "items"] as const;
 type Work = (task: () => Promise<Character | null>) => Promise<void>;
 interface Run {
   character: Character; goal: Goal; found: Partial<Improvements>; error?: unknown; busy: boolean;
+  /** Başladığı an (ms); süren hesabın takılmadığı düğmedeki süreden anlaşılır. */
+  since: number;
   /** Seçilen öneriler ve ekranda görünen adları */
   chosen: Map<Change, string>;
   /** Önerilerde olmayan, ağaca tıklanarak eklenen pasifler */
@@ -25,6 +27,14 @@ interface Run {
 let run: Run | undefined;
 let goal: Goal = "balanced";
 let redraw = () => {};
+/** Düğmenin yazısı; hesap sürerken her saniye yenilenir. */
+let label = () => {};
+
+function progress({ found, since }: Run) {
+  const part = PARTS.findIndex((p) => !found[p]);
+  const seconds = Math.floor((Date.now() - since) / 1000);
+  return t("improveStep", { p: t(`part_${PARTS[Math.max(part, 0)]}` as Key), i: Math.max(part, 0) + 1, n: PARTS.length, s: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` });
+}
 /** Ağaç karakter başına bir kez alınır; bakılan yer sekme veya dil değişince korunur. */
 let tree: { character: Character; data: Promise<TreeData>; camera: Partial<Camera> } | undefined;
 /** Haritadan seçilince listedeki kutucuk da işaretlenir. */
@@ -33,8 +43,9 @@ const boxes = new Map<Change, HTMLInputElement>();
 let drawBar = () => {};
 
 async function start(character: Character) {
-  const mine: Run = (run = { character, goal, found: {}, busy: true, chosen: new Map(), own: [] });
+  const mine: Run = (run = { character, goal, found: {}, busy: true, since: Date.now(), chosen: new Map(), own: [] });
   redraw();
+  const timer = setInterval(() => (run === mine ? label() : clearInterval(timer)), 1000);
   try {
     await loadDescriptions();
     for (const part of PARTS) {
@@ -46,6 +57,7 @@ async function start(character: Character) {
   } catch (error) {
     mine.error = error;
   }
+  clearInterval(timer);
   mine.busy = false;
   if (run === mine) redraw();
 }
@@ -131,9 +143,10 @@ export function showImprovements(character: Character, work: Work, find: (wanted
   const button = h("button", { type: "button", className: "primary", onclick: () => void start(character) });
   const controls = h("div", { className: "actions-inline" }, h("label", {}, `${t("goal")}: `, select), button);
   root.append(h("h2", {}, t("improve")), hint, controls);
+  label = () => { button.textContent = run?.busy ? progress(run) : t(run ? "improveAgain" : "improveRun"); };
   redraw = () => {
-    hint.textContent = t(run ? "improveAlone" : "improveHint");
-    button.textContent = t(run ? "improveAgain" : "improveRun");
+    hint.textContent = t(run?.busy ? "improveWait" : run ? "improveAlone" : "improveHint");
+    label();
     button.disabled = !!run?.busy;
     while (controls.nextSibling) controls.nextSibling.remove();
     boxes.clear();

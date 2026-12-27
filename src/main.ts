@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { type Character, type PopupContent, type RewardPrices, type RouteDrawing, type Settings, type SurveyStatus, type Wanted, api } from "./api";
 import type { Area } from "./core/card";
-import { loadData, loadDescriptions } from "./core/data";
+import { englishItem, loadData, loadDescriptions } from "./core/data";
 import { type Key, setLanguage, t } from "./i18n";
 import "./style.css";
 import { h } from "./ui/dom";
@@ -95,7 +95,7 @@ async function startPopup() {
     if (mode === "price" && text) redraw = await showMarket(content, text, settings);
     else {
       await loadDescriptions();
-      const card = mode === "translate" ? readCard(text, screens, cursor) : undefined;
+      const card = mode === "translate" ? readCard(text && (await englishItem(text)), screens, cursor) : undefined;
       area = card?.area;
       const missing = mode === "price" ? "noItem" : "noText";
       redraw = () => (card ? showCard(content, card)
