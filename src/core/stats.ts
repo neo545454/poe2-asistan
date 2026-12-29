@@ -55,9 +55,11 @@ export function formatStat(value: Value, format: string): string {
 /** Tam DPS yalnızca PoB2'de seçilen yetenekler varsa doludur; yoksa ana yeteneğin (ve minyonlarının) DPS'i kullanılır. */
 export function dps(before: Summary, after: Summary): [Value, Value] {
   if (before.FullDPS || after.FullDPS) return [before.FullDPS, after.FullDPS];
-  const main = (s: Summary) => (s.CombinedDPS === null || s.MinionDPS === null ? null : (s.CombinedDPS ?? 0) + (s.MinionDPS ?? 0));
-  return [main(before), main(after)];
+  return [mainDps(before), mainDps(after)];
 }
+
+/** Ana yeteneğin DPS'i, minyonlarınki dahil. */
+export const mainDps = (s: Summary): Value => (s.CombinedDPS === null || s.MinionDPS === null ? null : (s.CombinedDPS ?? 0) + (s.MinionDPS ?? 0));
 
 export function change(before: Value, after: Value): { text: string; direction: "up" | "down" | "" } {
   if (before === after || before === undefined || after === undefined) return { text: "", direction: "" };

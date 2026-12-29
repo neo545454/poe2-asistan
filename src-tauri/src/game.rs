@@ -73,8 +73,14 @@ pub fn focus_under_cursor() {
     }
 }
 
+/// Ekran kartı çöktü: saydam pencereler program yeniden açılana kadar siyah bir kutu olarak görünür, bu yüzden gösterilmez.
+pub static BROKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Pencereyi odağı oyundan almadan gösterir. `show_quietly` ile açılan pencere `hide` ile kapatılmalıdır.
 pub fn show_quietly(hwnd: *mut c_void) {
+    if BROKEN.load(std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
     let _ = unsafe { ShowWindow(HWND(hwnd), SW_SHOWNOACTIVATE) };
 }
 

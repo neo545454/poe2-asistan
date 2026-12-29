@@ -79,8 +79,6 @@ struct App {
     survey_status: Mutex<expedition::Status>,
     /// Expedition okunurken paneli açılan son taş.
     stone: Mutex<Option<runes::Inspected>>,
-    /// O taş için önerilen ödülün adı ve sayısı.
-    advice: Mutex<Option<(String, u32)>>,
     /// Ekranın son tam görüntüsü. Unique işaretleri için ikinci kez alınmaz.
     screen: Mutex<Option<Arc<league::Shot>>>,
 }
@@ -359,6 +357,49 @@ fn hide_popup(handle: &AppHandle) {
     }
 }
 
+/// Çökmeden sonraki kendiliğinden açılışta pencerenin gösterilmeyeceğini yeni programa bildirir.
+const QUIET: &str = "POE2_ASISTAN_QUIET";
+
+/// Ekran kartı çökünce WebView2'nin çizim süreci ölür. Yenisi açılsa da saydam pencerelerin arkası siyah kalır;
+/// pencereler hemen gizlenir, kart toparlanınca program kendini yeniden başlatır.
+fn watch_drawing(handle: &AppHandle) {
+    use webview2_com::{Microsoft::Web::WebView2::Win32::COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED, ProcessFailedEventHandler};
+    let Some(window) = handle.get_webview_window("main") else { return };
+    let (handle, started) = (handle.clone(), std::time::Instant::now());
+    let _ = window.with_webview(move |view| {
+        let failed = ProcessFailedEventHandler::create(Box::new(move |_, args| {
+            let mut kind = Default::default();
+            if let Some(args) = args {
+                unsafe { args.ProcessFailedKind(&mut kind)? };
+            }
+            if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED && !game::BROKEN.swap(true, Ordering::SeqCst) {
+                let handle = handle.clone();
+                std::thread::spawn(move || restart_quietly(&handle, started));
+            }
+            Ok(())
+        }));
+        let mut token = 0;
+        unsafe {
+            let _ = view.controller().CoreWebView2().and_then(|web| web.add_ProcessFailed(&failed, &mut token));
+        }
+    });
+}
+
+fn restart_quietly(handle: &AppHandle, started: std::time::Instant) {
+    for label in ["rewards", "uniques", "route"] {
+        if let Some(Ok(hwnd)) = handle.get_webview_window(label).map(|w| w.hwnd()) {
+            game::hide(hwnd.0);
+        }
+    }
+    // Kartın toparlanması yarım dakikayı bulabiliyor. Kart sürekli çöküyorsa dakikada birden sık açılmaz.
+    std::thread::sleep(Duration::from_secs(25).max(Duration::from_secs(60).saturating_sub(started.elapsed())));
+    let open = handle.get_webview_window("main").is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false));
+    if !open || game::is_foreground() {
+        std::env::set_var(QUIET, "1");
+    }
+    handle.request_restart();
+}
+
 fn show_main(handle: &AppHandle) {
     if let Some(window) = handle.get_webview_window("main") {
         let _ = window.show();
@@ -582,6 +623,8 @@ fn watch_rewards(handle: AppHandle) {
     let mut misses = 0;
     // Panelin açıldığı an ve sarı çerçeveli yuvası.
     let (mut opened, mut gold) = (std::time::Instant::now(), Vec::new());
+    // Açık paneldeki ödüller; kaydırıldıkça tamamlanır.
+    let mut stone = runes::Stone::default();
     // Skill araması sürerken ve hemen sonrasında yenisi başlamaz: bu saniyeye kadar beklenir.
     let skill_wait = Arc::new(AtomicU64::new(0));
     let mut pause = 3000;
@@ -622,19 +665,18 @@ fn watch_rewards(handle: AppHandle) {
             if panel != Some(place) || last != shot.bgra {
                 let rows = rewards::read(shot);
                 if !rows.is_empty() {
-                    if surveying {
-                        let screen = view.as_ref().map_or(place, |v| v.rect);
-                        let slots = league::capture(runes::panel_area(place, screen)).map(|s| runes::gold_slots(&s, screen.h as f32 / 1440.0)).unwrap_or_default();
-                        if panel.is_none() {
-                            gold.clear();
-                            *handle.state::<App>().stone.lock().unwrap() = None;
-                            *handle.state::<App>().advice.lock().unwrap() = None;
-                            opened = captured;
-                        }
-                        // Panel açılırken çerçevelerin hepsi görünmeyebilir; en çok bulunan geçerlidir.
-                        if slots.len() > gold.len() {
-                            gold = slots;
-                        }
+                    // Seçilecek ödül, Expedition haritası okunmuyorken de önerilir.
+                    let screen = view.as_ref().map_or(place, |v| v.rect);
+                    let slots = league::capture(runes::panel_area(place, screen)).map(|s| runes::gold_slots(&s, screen.h as f32 / 1440.0)).unwrap_or_default();
+                    if panel.is_none() {
+                        gold.clear();
+                        stone = runes::Stone::default();
+                        *handle.state::<App>().stone.lock().unwrap() = None;
+                        opened = captured;
+                    }
+                    // Panel açılırken çerçevelerin hepsi görünmeyebilir; en çok bulunan geçerlidir.
+                    if slots.len() > gold.len() {
+                        gold = slots;
                     }
                     (panel, found) = (Some(place), rows);
                     last.clone_from(&shot.bgra);
@@ -710,12 +752,10 @@ fn watch_rewards(handle: AppHandle) {
                 }
             });
         }
-        if surveying && !gold.is_empty() {
-            let choices = rewards::choices(&found, &prices.lock().unwrap(), &gold, now);
-            let app = handle.state::<App>();
-            let mut stone = app.stone.lock().unwrap();
-            if !choices.is_empty() {
-                stone.get_or_insert_with(|| runes::Inspected { since: opened, closed: None, stone: Default::default() }).stone.add(choices);
+        if !gold.is_empty() {
+            stone.add(rewards::choices(&found, &prices.lock().unwrap(), &gold, now));
+            if surveying && !stone.choices.is_empty() {
+                *handle.state::<App>().stone.lock().unwrap() = Some(runes::Inspected { since: opened, closed: None, stone: stone.clone() });
             }
         }
         if !enabled {
@@ -725,16 +765,13 @@ fn watch_rewards(handle: AppHandle) {
             continue;
         }
         let Some(mut rows) = prices.lock().unwrap().price(&found, now) else { continue };
-        if surveying {
-            let advice = handle.state::<App>().advice.lock().unwrap().clone();
-            let y = advice.and_then(|(name, amount)| rewards::row_of(&found, &name, amount));
-            rows.iter_mut().for_each(|r| r.pick = Some(r.y) == y);
-        }
+        let pick = stone.alone().and_then(|c| rewards::row_of(&found, &c.name, c.amount));
+        rows.iter_mut().for_each(|r| r.pick = Some(r.y) == pick);
         if shown.as_ref().is_some_and(|(p, r)| *p == at && *r == rows) {
             continue;
         }
         let (rect, height) = (view.rect, view.rect.h as f64);
-        let (width, gap) = ((height * 0.16) as i32, (height * 0.012) as i32);
+        let (width, gap) = ((height * 0.19) as i32, (height * 0.012) as i32);
         let left = at.x + at.w + gap + width > rect.x + rect.w;
         // Panelin genişliği oyun yüksekliğinin yaklaşık 0,46'sıdır.
         let x = if left { at.x + at.w - (height * 0.47) as i32 - gap - width } else { at.x + at.w + gap };
@@ -853,7 +890,6 @@ pub fn run() {
                 surveying: AtomicBool::new(false),
                 survey_status: Mutex::default(),
                 stone: Mutex::default(),
-                advice: Mutex::default(),
                 screen: Mutex::default(),
                 settings: Mutex::new(settings),
                 settings_path,
@@ -892,7 +928,11 @@ pub fn run() {
                 .build(app)?;
 
             // Kullanıcı programı açtığında penceresini görür; çarpıya basınca saatin yanında çalışmayı sürdürür.
-            show_main(app.handle());
+            if std::env::var_os(QUIET).is_none() {
+                show_main(app.handle());
+            }
+            std::env::remove_var(QUIET);
+            watch_drawing(app.handle());
             let handle = app.handle().clone();
             std::thread::spawn(move || watch_game(handle));
             let handle = app.handle().clone();

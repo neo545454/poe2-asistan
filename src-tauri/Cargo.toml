@@ -24,6 +24,7 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 flate2 = "1"
 base64 = "0.22"
 png = "0.18"
+webview2-com = "0.39"
 arboard = { version = "3", default-features = false }
 windows = { version = "0.61", features = [
   "Foundation_Collections",

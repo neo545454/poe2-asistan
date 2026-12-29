@@ -1,5 +1,5 @@
 import { type Character, type Settings, type Summary, type Wanted, api } from "../api";
-import { formatStat, slotName, statName } from "../core/stats";
+import { formatStat, mainDps, slotName, statName } from "../core/stats";
 import { language, t } from "../i18n";
 import { buildError } from "./compare";
 import { h } from "./dom";
@@ -163,7 +163,7 @@ function summary(info: Character, work: (task: () => Promise<Character | null>) 
     !!info.planned && h("div", { className: "plan" }, h("span", {}, t("planned")), h("button", { type: "button", onclick: () => work(api.revertBuild) }, t("revert"))),
     skillPicker(info, work),
     h("ul", { className: "totals" }, ...SHOWN.filter(([key]) => info.stats[key] !== undefined && !(key === "FullDPS" && !info.stats.FullDPS) && !(key === "CombinedDPS" && together)).map(([key, label, format]) =>
-      h("li", { className: "prop" }, h("span", {}, ...inLanguage(...statName(label))), h("strong", {}, formatStat(info.stats[key], format)))),
+      h("li", { className: "prop" }, h("span", {}, ...inLanguage(...statName(label))), h("strong", {}, formatStat(key === "CombinedDPS" ? mainDps(info.stats) : info.stats[key], format)))),
       ...(together ?? []).map((s) => h("li", { className: "prop" }, h("span", {}, s.name), h("strong", {}, formatStat(s.dps, ".0f"))))),
     h("details", {}, h("summary", {}, t("buildItems")),
       h("ul", {}, ...info.items.map((i) => h("li", { className: "prop" }, h("span", {}, slotName(i.slot)), h("span", { className: `name ${i.rarity.toLowerCase()}` }, i.name))))),

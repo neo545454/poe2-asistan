@@ -303,7 +303,6 @@ pub fn watch(handle: AppHandle, actions: Receiver<Action>) {
                 note = Some(Note { id: note.as_ref().map_or(1, |n| n.id + 1), key, vars: json!({ "n": plan.stones(), "k": settings.finish_hotkey }) });
                 noted = Instant::now();
             }
-            *handle.state::<App>().advice.lock().unwrap() = seen.stone.alone().map(|c| (c.name.clone(), c.amount));
         }
 
         // Harita bir an tanınmadıysa çizim olduğu gibi kalır.
