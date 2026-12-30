@@ -1,4 +1,5 @@
 import { ClientTurkish } from "./client-tr";
+import { GameText } from "./game-text";
 import type { Term } from "./keywords";
 import type { Passive } from "./passive";
 import type { GemName, ScreenLine } from "./screen";
@@ -160,6 +161,13 @@ export function loadDescriptions(): Promise<void> {
     addGemLines(uniques);
     addGemLines(lines);
   }));
+}
+
+/** Görev, diyalog, menü ve yer adları */
+export let gameText: GameText | undefined;
+let reading: Promise<void> | undefined;
+export function loadGameText(): Promise<void> {
+  return (reading ??= get("game-tr").then((texts) => { gameText = new GameText(texts); }));
 }
 
 let client: Promise<ClientTurkish> | undefined;

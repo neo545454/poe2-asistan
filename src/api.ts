@@ -42,6 +42,9 @@ export type TradeError =
   | { kind: "rate_limit"; seconds: number }
   | { kind: "network" | "site"; message: string };
 
+/** poe.ninja'dan bilinen fiyat; at: alındığı an (Unix saniyesi) */
+export interface KnownPrice { divine: number; exalted: number; thin: boolean; more: boolean; at: number }
+
 export interface SearchResult { id: string; total: number; result: string[] }
 export interface Listing {
   listing: {
@@ -162,6 +165,8 @@ export const api = {
   tradeSpare: () => invoke<boolean>("trade_spare"),
   /** Para birimlerinin divine cinsinden değeri */
   currencyRates: (league: string) => invoke<Record<string, number>>("currency_rates", { league }),
+  /** Trade sitesine istek göndermeden bilinen fiyat */
+  knownPrice: (league: string, name: string, base?: string, level?: number) => invoke<KnownPrice | null>("known_price", { league, name, base, level }),
   build: () => invoke<Character | null>("get_build"),
   loadBuild: (code: string) => invoke<Character>("load_build", { code }),
   savedBuilds: () => invoke<SavedBuild[]>("saved_builds"),

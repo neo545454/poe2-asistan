@@ -67,6 +67,12 @@ textarea { width: 100%; resize: vertical; margin-bottom: 12px; }
 .range { display: flex; gap: 4px; }
 .range input { width: 62px; padding: 3px 5px; text-align: right; appearance: textfield; }
 .range input::-webkit-inner-spin-button { display: none; }
+.known { display: flex; gap: 10px; align-items: baseline; margin: 6px 0; }
+.known strong { font-size: 1.35em; color: var(--gold); }
+.known small { color: var(--dim); }
+.known[hidden] { display: none; }
+.machine > span::before { content: "≈ "; color: var(--dim); }
+.percent { width: 52px; padding: 2px 5px; text-align: right; }
 .unmatched { border-left: 3px solid var(--bad); padding: 4px 10px; margin: 6px 0; }
 .unmatched strong { color: var(--bad); }
 

@@ -3,7 +3,8 @@ import { AREAS, CONDITIONS, COUNTS, HEADINGS, LEVEL_SOURCES, LABELS, NOUNS, SENT
 
 /** Satırın pencerede nasıl gösterileceği */
 export type LineKind = "text" | "heading" | "name" | "sub" | "prop" | "tags" | "stat" | "hint";
-export interface TranslatedLine { source: string; text: string; translated: boolean; kind?: LineKind }
+/** `machine`: resmî metin değil, motorun çevirisi */
+export interface TranslatedLine { source: string; text: string; translated: boolean; kind?: LineKind; machine?: true }
 
 // Yuvarlanma aralığı sayının parçasıdır: 71(65-74)
 const N = String.raw`([+-]?\d[\d.,]*(?:\([^)]*\))?)`;

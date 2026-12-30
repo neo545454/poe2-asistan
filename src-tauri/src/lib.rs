@@ -158,7 +158,17 @@ async fn trade_fetch(app: State<'_, App>, ids: Vec<String>, query: String) -> Re
 /// Trade sitesindeki istek hakkının yarısı boş mu? Uzun süren maliyet hesabı Ctrl+D'yi bekletmesin.
 #[tauri::command]
 fn trade_spare(app: State<App>) -> bool {
-    app.trade.has_spare()
+    app.trade.has_spare(false)
+}
+
+/// poe.ninja'dan önceden alınmış fiyat. `base` verilirse unique aranır.
+#[tauri::command(async)]
+fn known_price(app: State<'_, App>, league: String, name: String, base: Option<String>, level: Option<u32>) -> Option<rewards::Known> {
+    let file = |name: &str| app.settings_path.with_file_name(name);
+    match base {
+        Some(base) => uniques::lookup(&file("unique-prices.json"), &league, &name, &base),
+        None => rewards::Prices::load(&file("reward-prices.json")).lookup(&league, &name, level, rewards::now()),
+    }
 }
 
 #[tauri::command]
@@ -696,7 +706,7 @@ fn watch_rewards(handle: AppHandle) {
         }
         let now = rewards::now();
         // Panel kapansa da görülen skill'lerin fiyatı aranır; yeniden açılınca hazır olur.
-        if enabled && now >= skill_wait.load(Ordering::SeqCst) && handle.state::<App>().trade.has_spare() {
+        if enabled && now >= skill_wait.load(Ordering::SeqCst) && handle.state::<App>().trade.has_spare(true) {
             let visible: &[_] = if panel.is_some() { &found } else { &[] };
             let next = {
                 let mut prices = prices.lock().unwrap();
@@ -856,6 +866,7 @@ pub fn run() {
             trade_fetch,
             trade_spare,
             currency_rates,
+            known_price,
             patch_notes,
             get_build,
             load_build,
@@ -893,7 +904,7 @@ pub fn run() {
                 screen: Mutex::default(),
                 settings: Mutex::new(settings),
                 settings_path,
-                trade: Trade::new(),
+                trade: Trade::new(app.path().app_config_dir().ok().as_deref()),
                 build: build::Build::new(app.path().app_config_dir()?.join("character.json")),
                 popup: Mutex::new(None),
                 placement: Mutex::new(None),

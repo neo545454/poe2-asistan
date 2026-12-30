@@ -1,7 +1,8 @@
-import { type ExchangeResult, type Listing, type Settings, type TradeError, type Wanted, api } from "../api";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { type ExchangeResult, type KnownPrice, type Listing, type Settings, type TradeError, type Wanted, api } from "../api";
 import { type GameData, englishItem, isForeignItem, loadData, loadDescriptions } from "../core/data";
 import { type Item, type Mod, parseItem } from "../core/parser";
-import { type Filter, type Search, buildExchange, buildQuery, createSearch, resultUrl, siteUrl } from "../core/query";
+import { type Filter, type Search, buildExchange, buildQuery, createSearch, fitSearch, lightQuery, resultUrl, setPercent, siteUrl } from "../core/query";
 import { toTurkish } from "../core/turkish";
 import { type Key, both, language, t } from "../i18n";
 import { slotName } from "../core/stats";
@@ -80,7 +81,7 @@ export function openMarket(root: HTMLElement, item: Item, search: Search, data: 
       const kind = currency ? "exchange" : "search";
       const body = currency ? buildExchange(item!.tag!, have, seller) : buildQuery(search, listing_status, seller);
       let url = siteUrl(kind, league, body);
-      if (url.length > MAX_URL) url = resultUrl(kind, league, (await api[kind](league, body)).id);
+      if (url.length > MAX_URL) url = resultUrl(kind, league, (await api[kind](league, currency || seller ? body : lightQuery(fitSearch(search).search, listing_status))).id);
       await api.openSite(url);
     } catch (error) {
       results.prepend(message(errorText(error)));
@@ -97,18 +98,36 @@ export function openMarket(root: HTMLElement, item: Item, search: Search, data: 
         const found = await api.exchange(settings.league, buildExchange(item!.tag!, have));
         showExchange(results, found, visit);
       } else {
-        const found = await api.search(settings.league, buildQuery(search, settings.listing_status));
+        const { found, dropped } = await lightSearch(search, settings);
         if (found.result.length) await showListings(results, found.id, found.total, found.result, visit, details);
         else results.replaceChildren(...nothing(search, () => { draw(); void run(); }));
+        if (dropped.length) results.prepend(message(t("tooComplex", { g: dropped.map(filterName).join(", ") })));
       }
     } catch (error) {
-      results.replaceChildren(message(errorText(error)));
       wait = waitSeconds(error);
+      results.replaceChildren(message(wait > 0 ? t("rateLimitAuto", { n: duration(wait) }) : errorText(error)));
     }
     busy = site.disabled = false;
     // Rehberde özellikler değiştirilip yeniden aranır; sayfa yerinden oynamaz.
     if (!details) results.scrollIntoView({ block: "start" });
-    countdown(button, wait, t("search"));
+    countdown(button, wait, t("search"), async () => {
+      // Pencere kapandıysa ya da başka item açıldıysa istek harcanmaz.
+      if (button.isConnected && await getCurrentWindow().isVisible().catch(() => false)) void run();
+    });
+  }
+
+  // Fiyatı poe.ninja'da duran item'da siteye sormaya gerek kalmaz; site sınırlıyken de görünür.
+  const known = h("p", { className: "known", hidden: true });
+  let price: KnownPrice | null = null;
+  const drawKnown = () => {
+    known.hidden = !price;
+    // Site, para birimi değişimini girişsiz vermiyor; fiyat biliniyorsa arama düğmesi gösterilmez.
+    button.hidden = currency && !!price;
+    if (price) known.replaceChildren(h("strong", {}, knownText(price)), h("small", {}, t("knownFrom", { n: age(new Date(price.at * 1000).toISOString()) })));
+  };
+  if (item.rarity === "Unique" ? search.name : currency || item.isGem) {
+    void api.knownPrice(settings.league, search.name ?? item.base, search.name && item.base, item.isGem ? item.props.gemLevel : undefined)
+      .then((found) => { price = found; drawKnown(); }, () => {});
   }
 
   const comparison = h("section", { className: "comparison", hidden: true });
@@ -116,13 +135,15 @@ export function openMarket(root: HTMLElement, item: Item, search: Search, data: 
 
   const draw = () => {
     drawComparison();
+    drawKnown();
     if (!button.disabled) button.textContent = t("search");
     site.textContent = t("openSite");
     root.replaceChildren(
       ...top().filter((x) => x !== false),
+      known,
       comparison,
       h("p", { className: "note league" }, leagueText(settings)),
-      currency ? "" : filters(search, item, data),
+      currency ? "" : filters(search, item, data, settings),
       h("div", { className: "actions" }, button, site),
       results,
     );
@@ -130,6 +151,22 @@ export function openMarket(root: HTMLElement, item: Item, search: Search, data: 
   draw();
   return { draw, run, focus: () => button.focus() };
 }
+
+/** Site aramayı ağır bulursa hafifletip aynı aramayı bir kez daha yapar. */
+async function lightSearch(search: Search, settings: Settings) {
+  const ask = async (most?: number) => {
+    const { search: light, dropped } = fitSearch(search, most);
+    return { found: await api.search(settings.league, lightQuery(light, settings.listing_status, most)), dropped };
+  };
+  try {
+    return await ask();
+  } catch (error) {
+    if (!isTooComplex(error)) throw error;
+    return ask(75);
+  }
+}
+
+const isTooComplex = (error: unknown) => /too complex/i.test((error as { message?: string })?.message ?? "");
 
 /** Sonuç yoksa sebebi çoğunlukla bütün işaretlilerin birden aranmasıdır; tek tıkla gevşetilir. */
 function nothing(search: Search, again: () => void) {
@@ -159,16 +196,19 @@ function header(item: Item) {
     item.name !== item.base && h("p", {}, item.base));
 }
 
-function filters(search: Search, item: Item, data: GameData) {
+function filters(search: Search, item: Item, data: GameData, settings: Settings) {
   const root = h("form", { className: "search", onsubmit: (e: Event) => e.preventDefault() });
+  /** Satırlardaki min/max kutularını yeniler */
+  let sync: Array<() => void> = [];
   const draw = () => root.replaceChildren(...content());
   const content = () => {
+  sync = [];
   const prop = search.filters.filter((f) => f.kind === "prop" || f.tag === "pseudo");
   const stat = search.filters.filter((f) => f.kind === "stat" && f.tag !== "pseudo");
   const list = (items: Filter[], fixed: Mod[] = []) => !items.length && !fixed.length ? "" : h("ul", { className: "filters" }, ...items.map((f) => row(f, () => {
     search.filters = search.filters.filter((x) => x !== f);
     draw();
-  }, drawMatch)),
+  }, drawMatch, sync)),
     // Sitede araması olmayan özellik kutusuz, düz satır olarak durur.
     ...fixed.map((m) => h("li", { className: "fixed", title: t("notSearchable") }, h("span", { className: "text" }, ...inLanguage(toTurkish(m.text), m.text)))));
   const match = h("span", {});
@@ -183,7 +223,11 @@ function filters(search: Search, item: Item, data: GameData) {
   return [
     h("div", { className: "options" },
       search.category && search.type && item.rarity !== "Unique" && check(t("exactBase", { b: search.type }), search.exactBase, (on) => (search.exactBase = on)),
-      triple(t("corrupted"), search.corrupted, (v) => (search.corrupted = v), t("corruptedHint")), match),
+      triple(t("corrupted"), search.corrupted, (v) => (search.corrupted = v), t("corruptedHint")), match,
+      search.filters.some((f) => f.loosen) && percentBox(settings, (percent) => {
+        setPercent(search, percent);
+        sync.forEach((update) => update());
+      })),
     list(prop), list(stat, search.unmatched.filter((m) => !/^Desecrated (Prefix|Suffix)$/.test(m.text))),
     picker(data, item.category, (choice) => {
       const filter = toFilter(choice, data, { category: item.category, rarity: item.rarity, name: item.name });
@@ -197,6 +241,24 @@ function filters(search: Search, item: Item, data: GameData) {
   };
   draw();
   return root;
+}
+
+/** Min değerlerin item'dakinden yüzde kaç düşük olacağı. Hemen uygulanır ve sonraki aramalar için saklanır. */
+function percentBox(settings: Settings, change: (percent: number) => void) {
+  const input = h("input", {
+    type: "number", min: "0", max: "90", step: "5", className: "percent", value: String(settings.range_percent),
+    oninput: () => {
+      const percent = Math.round(Number(input.value));
+      if (input.value === "" || !(percent >= 0 && percent <= 90)) return;
+      settings.range_percent = percent;
+      change(percent);
+    },
+    onchange: () => {
+      input.value = String(settings.range_percent);
+      void api.save({ ...settings }).catch(() => {});
+    },
+  });
+  return h("label", { title: t("loosenHint") }, t("loosen"), " ", input, " %");
 }
 
 function matchSelect(search: Search, count: number) {
@@ -261,7 +323,13 @@ function triple(label: string, value: boolean | undefined, change: (value: boole
   return h("label", { title: hint }, label, " ", select);
 }
 
-function row(filter: Filter, remove: () => void, changed: () => void) {
+function filterName(filter: Filter): string {
+  const isName = filter.kind === "prop" || (filter.tag === "pseudo" && !filter.added);
+  const [turkish, english] = isName ? both(filter.label as Key) : [filter.turkish ?? toTurkish(filter.label), filter.label];
+  return (language === "en" ? english : turkish || english).replace(/\n/g, " / ");
+}
+
+function row(filter: Filter, remove: () => void, changed: () => void, sync: Array<() => void>) {
   const isName = filter.kind === "prop" || (filter.tag === "pseudo" && !filter.added);
   const [turkish, english] = isName ? both(filter.label as Key) : [filter.turkish ?? toTurkish(filter.label), filter.label];
   const text = language === "en" ? english : turkish;
@@ -273,14 +341,19 @@ function row(filter: Filter, remove: () => void, changed: () => void) {
     node.className = on ? "on" : "";
     changed();
   };
-  const input = (side: "min" | "max") => h("input", {
+  const input = (side: "min" | "max") => {
+    const field = h("input", {
     type: "number", step: "any", placeholder: t(side), ariaLabel: `${text} ${t(side)}`, value: filter[side] ?? "",
     oninput: (e: Event) => {
       const raw = (e.target as HTMLInputElement).value;
       filter[side] = raw === "" ? undefined : Number(raw);
+      filter.typed = true;
       setOn(true);
     },
-  });
+    });
+    sync.push(() => (field.value = String(filter[side] ?? "")));
+    return field;
+  };
 
   node.append(
     h("label", {}, box, badge(filter.tier),
@@ -369,6 +442,13 @@ function age(iso: string) {
   return minutes < 1440 ? t("ago_h", { n: Math.round(minutes / 60) }) : t("ago_d", { n: Math.round(minutes / 1440) });
 }
 
+/** 1 divine'dan ucuzsa exalted yazılır. */
+export function knownText({ divine, exalted, thin, more }: KnownPrice): string {
+  const [value, unit] = divine >= 1 ? [divine, "div"] : [exalted, "ex"];
+  const digits = value < 0.1 ? 2 : value < 100 ? 1 : 0;
+  return `${thin ? "~" : ""}${value.toLocaleString(language === "en" ? "en" : "tr", { maximumFractionDigits: digits })} ${unit}${more ? "+" : ""}`;
+}
+
 const waitSeconds = (error: unknown) => {
   const e = error as Partial<TradeError> & { seconds?: number };
   return e?.kind === "rate_limit" ? e.seconds ?? 0 : 0;
@@ -376,13 +456,24 @@ const waitSeconds = (error: unknown) => {
 
 export function errorText(error: unknown): string {
   const e = error as TradeError;
-  if (e?.kind === "rate_limit") return t("rateLimit", { n: e.seconds });
+  if (e?.kind === "rate_limit") return t("rateLimit", { n: duration(e.seconds) });
   if (e?.kind === "network") return t("network");
+  if (/unauthorized/i.test(e?.message ?? "")) return t("needsLogin");
+  if (isTooComplex(error)) return t("tooComplexAlways");
+  if (/^HTTP 5/.test(e?.message ?? "")) return t("siteDown");
   return t("site", { m: e?.message ?? String(error) });
 }
 
-function countdown(button: HTMLButtonElement, seconds: number, label: string) {
+export function duration(seconds: number): string {
+  const minutes = Math.floor(seconds / 60), rest = seconds % 60;
+  return [minutes && t("minutes", { n: minutes }), (rest || !minutes) && t("seconds", { n: rest })].filter(Boolean).join(" ");
+}
+
+function countdown(button: HTMLButtonElement, seconds: number, label: string, done?: () => void) {
   button.disabled = seconds > 0;
-  button.textContent = seconds > 0 ? t("wait", { n: seconds }) : label;
-  if (seconds > 0) setTimeout(() => countdown(button, seconds - 1, label), 1000);
+  button.textContent = seconds > 0 ? t("wait", { n: duration(seconds) }) : label;
+  if (seconds > 0) setTimeout(() => {
+    countdown(button, seconds - 1, label, done);
+    if (seconds <= 1) done?.();
+  }, 1000);
 }

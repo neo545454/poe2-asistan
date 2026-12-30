@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { type Character, type PopupContent, type RewardPrices, type RouteDrawing, type Settings, type SurveyStatus, type UniqueMarks, type Wanted, api } from "./api";
 import type { Area } from "./core/card";
-import { englishItem, englishScreens, loadData, loadDescriptions } from "./core/data";
+import { englishItem, englishScreens, loadData, loadDescriptions, loadGameText } from "./core/data";
 import { type Key, setLanguage, t } from "./i18n";
 import "./style.css";
 import { h } from "./ui/dom";
@@ -17,7 +17,7 @@ import { showRewards } from "./ui/rewards";
 import { showUniques } from "./ui/uniques";
 import { moveRoute, showRoute } from "./ui/route";
 import { drawSurvey, showExpedition } from "./ui/expedition";
-import { readCard, showCard } from "./ui/translate";
+import { fillWithMachine, readCard, showCard } from "./ui/translate";
 
 const app = document.getElementById("app")!;
 const settings: Settings = await api.settings();
@@ -89,14 +89,16 @@ async function startPopup() {
     loading = false;
     fit();
   };
+  let shown = 0;
   const fill = async ({ mode: next, text, screens, cursor }: PopupContent) => {
     mode = next;
+    shown++;
     drawBar();
     content.scrollTop = fitted = 0;
     area = undefined;
     if (mode === "price" && text) redraw = await showMarket(content, text, settings);
     else {
-      await loadDescriptions();
+      await Promise.all([loadDescriptions(), mode === "translate" && loadGameText()]);
       const card = mode === "translate" ? readCard(text && (await englishItem(text)), await englishScreens(screens), cursor) : undefined;
       area = card?.area;
       const missing = mode === "price" ? "noItem" : "noText";
@@ -104,6 +106,11 @@ async function startPopup() {
         : content.replaceChildren(h("p", { className: "message" }, t(missing)), h("p", { className: "note" }, t("adminHint")),
           screens.length ? h("details", {}, h("summary", {}, t("readText")), h("p", { className: "note text" }, screens[0].map((l) => l.text).join("\n"))) : ""));
       redraw();
+      const mine = ++shown;
+      // Motor ilk seferde bir an sürer; pencere bilinenlerle hemen açılır, kalanı gelince eklenir.
+      if (card && settings.language !== "en") {
+        void fillWithMachine(card).then((changed) => changed && mine === shown && redraw(), () => {});
+      }
     }
   };
   window.addEventListener("keydown", (e) => e.key === "Escape" && api.closePopup());

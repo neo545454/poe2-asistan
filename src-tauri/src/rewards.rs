@@ -29,6 +29,8 @@ const RETRY: u64 = 60;
 const TOO_OLD: u64 = 24 * 60 * 60;
 /// Trade sitesinde aranan skill fiyatlarının yenilenme aralığı (saniye).
 const SKILL_REFRESH: u64 = 3 * 60 * 60;
+/// Bundan ucuz (divine) skill'in fiyatı `TOO_OLD` olana kadar yenilenmez; aramalar kullanıcının istek hakkından gider.
+const CHEAP: f64 = 0.1;
 /// Bu kadar ilan yoksa skill fiyatı kesin sayılmaz.
 const FEW_OFFERS: usize = 5;
 /// Sitenin hata verdiği skill bu kadar saniye yeniden aranmaz; sıradakileri bekletmesin.
@@ -93,6 +95,18 @@ pub struct Row {
     pub pick: bool,
 }
 
+/// Trade sitesine sorulmadan bilinen fiyat
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Known {
+    pub divine: f64,
+    pub exalted: f64,
+    pub thin: bool,
+    /// Aynı item'ın başka hâli daha pahalı
+    pub more: bool,
+    /// Alındığı an (Unix saniyesi)
+    pub at: u64,
+}
+
 pub fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
@@ -152,7 +166,7 @@ impl Prices {
         }
         let stale = |skill: &Skill| {
             let key = skill.key();
-            !self.has_failed(&key, now) && self.skills.get(&key).is_none_or(|p| now.saturating_sub(p.at) >= SKILL_REFRESH)
+            !self.has_failed(&key, now) && self.skills.get(&key).is_none_or(|p| now.saturating_sub(p.at) >= if p.divine < CHEAP { TOO_OLD } else { SKILL_REFRESH })
         };
         let visible = || found.iter().filter_map(Found::skill);
         visible().chain(self.waiting.iter().cloned()).find(|s| self.is_unknown(s, now)).or_else(|| visible().find(stale))
@@ -210,6 +224,16 @@ impl Prices {
             self.items.insert(name.into(), Price { divine, thin, at: now });
         }
         Some(())
+    }
+
+    /// Para birimi, omen, rune gibi item'ların poe.ninja fiyatı; gem'lerde (`level`) daha önce aranmış fiyat. Siteye istek gitmez.
+    pub fn lookup(&self, league: &str, name: &str, level: Option<u32>, now: u64) -> Option<Known> {
+        if self.league != league || self.exalted <= 0.0 {
+            return None;
+        }
+        let gem = || self.skills.get(&Skill { name: name.into(), level }.key()).or_else(|| self.skills.get(name).filter(|_| level.is_none()));
+        let price = self.items.get(name).or_else(gem).filter(|p| p.divine > 0.0 && now.saturating_sub(p.at) < TOO_OLD)?;
+        Some(Known { divine: price.divine, exalted: price.divine * self.exalted, thin: price.thin, more: false, at: price.at })
     }
 
     fn find(&self, name: &str, now: u64) -> Option<&Price> {
@@ -692,13 +716,29 @@ mod tests {
         let priced = &p.price(&found, 1000).unwrap()[0];
         assert!((priced.divine.unwrap() - 0.02).abs() < 1e-9 && priced.thin && priced.pending.is_none());
         assert!(p.next_skill(&found, 1000).is_none());
+        // Ucuz skill günde bir, değerli skill üç saatte bir aranır.
+        assert!(p.next_skill(&found, 1000 + SKILL_REFRESH).is_none());
+        assert!(p.next_skill(&found, 1000 + TOO_OLD).is_some());
+        p.skills.get_mut(&skill.key()).unwrap().divine = 0.5;
         assert!(p.next_skill(&found, 1000 + SKILL_REFRESH).is_some());
+        p.skills.get_mut(&skill.key()).unwrap().divine = 0.02;
         assert_eq!(Prices::load(&path).skills, p.skills);
         // İlan yoksa fiyat uydurulmaz, hemen yeniden de aranmaz.
         p.add_skill("", &skill, &[], 2000, &path);
         let priced = &p.price(&found, 2000).unwrap()[0];
         assert!(priced.divine.is_none() && priced.pending.is_none() && p.next_skill(&found, 2000).is_none());
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn known_prices_need_no_request() {
+        let p = prices();
+        let (name, price) = p.items.iter().next().unwrap();
+        let known = p.lookup("", name, None, 1000).unwrap();
+        assert_eq!((known.divine, known.exalted), (price.divine, price.divine * p.exalted));
+        assert!(p.lookup("Other", name, None, 1000).is_none());
+        assert!(p.lookup("", name, None, 1000 + TOO_OLD).is_none());
+        assert!(p.lookup("", "Yok Böyle Bir Item", None, 1000).is_none());
     }
 
     #[test]
@@ -765,11 +805,11 @@ mod tests {
     #[test]
     #[ignore]
     fn live_skill() {
-        let trade = Trade::new();
-        assert!(trade.has_spare());
+        let trade = Trade::new(None);
+        assert!(trade.has_spare(true));
         let skill = Skill { name: "Fragments of the Past".into(), level: Some(20) };
         let offers = tauri::async_runtime::block_on(offers(&trade, "Conquerors of Wraeclast", &skill)).unwrap();
-        println!("{offers:?} {}", trade.has_spare());
+        println!("{offers:?} {}", trade.has_spare(true));
         assert!(!offers.is_empty());
     }
 

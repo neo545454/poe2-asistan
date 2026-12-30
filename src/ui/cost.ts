@@ -1,7 +1,7 @@
 import { type Applied, type Goal, type ItemChange, type PassiveChange, type Settings, type SupportChange, type TradeError, api } from "../api";
 import { cheapestCut, gain, keepingSearch, medianPrice, mostKept } from "../core/cost";
 import { loadData } from "../core/data";
-import { type Search, buildQuery, resultUrl } from "../core/query";
+import { type Search, lightQuery, resultUrl } from "../core/query";
 import { dps, slotName } from "../core/stats";
 import { toTurkish } from "../core/turkish";
 import { wantedSearch } from "../core/wanted";
@@ -99,7 +99,7 @@ export function costView(input: Input): { root: HTMLElement; draw: () => void } 
       const keeping = keepingSearch(wanted, purchase.changes.length);
       const search: Search = keeping.search;
       [max, purchase.own] = [keeping.max, keeping.own];
-      query = (keep) => buildQuery({ ...search, keep }, listing_status);
+      query = (keep) => lightQuery({ ...search, keep }, listing_status);
     }
     const best = await mostKept(max, (keep) => polite(() => api.search(league, query(keep))));
     if (!best) return void (purchase.state = "none");

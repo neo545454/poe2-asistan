@@ -24,6 +24,10 @@ export interface Filter {
   ids?: string[];
   inverted?: boolean;
   option?: number;
+  /** Yüzde değişince sınırları yeniden hesaplar; tam değeri aranan özellikte yoktur. */
+  loosen?: (percent: number) => { min?: number; max?: number };
+  /** Kullanıcı sınırı elle yazdı; yüzde değişse de kalır. */
+  typed?: true;
 }
 
 export interface Search {
@@ -69,6 +73,11 @@ export function limits(value: number, better: number, percent: number, decimal: 
   return better < 0 ? { max: up(value + slack) } : { min: down(value - slack) };
 }
 
+/** Sınırları item'daki değerin yüzde `percent` altına çeker; elle yazılanlara dokunmaz. */
+export function setPercent(search: Search, percent: number) {
+  for (const f of search.filters) if (f.loosen && !f.typed) Object.assign(f, { min: undefined, max: undefined }, f.loosen(percent));
+}
+
 export function createSearch(item: Item, percent: number): Search {
   const category = CATEGORY[item.category ?? ""] ?? (/^(Life|Mana) Flasks$/.test(item.itemClass) ? "flask" : undefined);
   const rollable = ["Normal", "Magic", "Rare"].includes(item.rarity) && !!category;
@@ -96,9 +105,10 @@ function addProps(search: Search, item: Item, percent: number) {
   const add = (label: string, path: string, value: number | undefined, on = false, decimal = false, exact = false) => {
     if (value === undefined || Number.isNaN(value)) return;
     const rounded = Math.round(value * 100) / 100;
+    const loosen = (percent: number) => limits(value, 1, percent, decimal);
     search.filters.push({
       key: path, label, kind: "prop", path, on, value: decimal ? rounded : Math.round(rounded),
-      ...(exact ? { min: value } : limits(value, 1, percent, decimal)),
+      ...(exact ? { min: value } : { loosen, ...loosen(percent) }),
     });
   };
 
@@ -150,8 +160,10 @@ function addTotals(search: Search, item: Item, percent: number) {
     "#% to all Elemental Resistances": 3,
   };
   const life = { "# to maximum Life": 1, "# to Strength": 2, "# to all Attributes": 2, "# to Strength and Dexterity": 2, "# to Strength and Intelligence": 2 };
-  const add = (label: string, id: string, value: number) =>
-    search.filters.push({ key: id, label, kind: "stat", tag: "pseudo", ids: [id], on: false, value, ...limits(value, 1, percent, false) });
+  const add = (label: string, id: string, value: number) => {
+    const loosen = (percent: number) => limits(value, 1, percent, false);
+    search.filters.push({ key: id, label, kind: "stat", tag: "pseudo", ids: [id], on: false, value, loosen, ...loosen(percent) });
+  };
 
   if (count(resistances)) add("totalResistance", "pseudo.pseudo_total_elemental_resistance", sum(resistances));
   if (count({ "# to maximum Life": 1 }) && count(life) > 1) add("totalLife", "pseudo.pseudo_total_life", sum(life));
@@ -183,7 +195,11 @@ function addStats(search: Search, item: Item, percent: number) {
   }
   for (const { better, decimal, ...filter } of groups.values()) {
     if (filter.tier === 99) filter.tier = undefined;
-    if (filter.value !== undefined) Object.assign(filter, limits(filter.value, better, percent, decimal));
+    const { value } = filter;
+    if (value !== undefined) {
+      filter.loosen = (percent) => limits(value, better, percent, decimal);
+      Object.assign(filter, filter.loosen(percent));
+    }
     search.filters.push(filter);
   }
 }
@@ -285,6 +301,42 @@ export function buildQuery(search: Search, status: string, seller?: string) {
     },
     sort: { price: "asc" },
   };
+}
+
+/** Site, girişsiz aramalarda bundan ağır olanı "Query is too complex" diye geri çevirir (30 Aralık 2026'da ölçüldü: 100 geçiyor, 110 geçmiyor). */
+const HEAVIEST = 100;
+
+type Query = ReturnType<typeof buildQuery>;
+/** Sitenin "complexity" değeri: her özellik ve alan 5, her alan grubu 5, "en az N" grubu 10. */
+export function weight({ query }: Query): number {
+  const groups = Object.values(query.filters);
+  const stats = query.stats as Array<{ type: string; filters: unknown[] }>;
+  return 25 + (query.name ? 5 : 0)
+    + groups.reduce((sum, g) => sum + 5 + 5 * Object.keys(g.filters).length, 0)
+    + stats.reduce((sum, s) => sum + (s.type === "count" ? 10 : 0) + 5 * s.filters.length, 0);
+}
+
+/** Aynı satıcının ilanlarını birleştirme isteği aramayı ağırlaştırır; sığmıyorsa ilk o bırakılır. */
+export function lightQuery(search: Search, status: string, most = HEAVIEST): Query {
+  const body = buildQuery(search, status);
+  if (weight(body) > most) delete body.query.filters.trade_filters;
+  return body;
+}
+
+/** Arama siteye ağır geliyorsa fiyatı en az belirleyen özellikleri kapatır. Kullanıcının eklediklerine en son dokunulur. */
+export function fitSearch(search: Search, most = HEAVIEST): { search: Search; dropped: Filter[] } {
+  const dropped: Filter[] = [];
+  let left = search;
+  const cost = (f: Filter) => (f.added ? 100 : 0) - (f.path === "type_filters.ilvl" ? 100 : f.kind === "prop" ? 0 : f.tier ?? 5);
+  while (weight(lightQuery(left, "any", most)) > most) {
+    const on = left.filters.filter((f) => f.on);
+    if (on.length < 2) break;
+    // Eşitlikte sondaki gider.
+    const worst = on.reduce((a, b) => (cost(b) <= cost(a) ? b : a));
+    dropped.push(worst);
+    left = { ...left, filters: left.filters.map((f) => (f === worst ? { ...f, on: false } : f)) };
+  }
+  return { search: left, dropped };
 }
 
 export const buildExchange = (tag: string, have: string[], seller?: string) => ({

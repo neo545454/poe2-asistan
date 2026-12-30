@@ -1,8 +1,9 @@
 import { type Card, type Row, cardFromText } from "../core/card";
-import { gemNames, gemTexts, mapContents, passives, terms } from "../core/data";
+import { gameText, gemNames, gemTexts, mapContents, passives, terms } from "../core/data";
+import { isTranslatable, machineTranslate } from "../core/machine";
 import { termsFromScreen, withTerms, withoutTerms } from "../core/keywords";
 import { mapFromScreen, passiveFromScreen } from "../core/passive";
-import { type ScreenLine, cardFromScreen, linesNearCursor } from "../core/screen";
+import { type ScreenLine, cardFromScreen, linesNearCursor, textUnderCursor } from "../core/screen";
 import { language, t } from "../i18n";
 import { h } from "./dom";
 import { inLanguage } from "./language";
@@ -21,15 +22,38 @@ export function readCard(text: string | null, screens: ScreenLine[][], cursor: [
   };
   const card = first(screens, (s) => passiveFromScreen(s, passives) ?? mapFromScreen(s, mapContents))
     ?? first(rests, (s) => cardFromScreen(s, gemNames, gemTexts))
-    ?? first(rests, (s) => linesNearCursor(s, cursor));
+    ?? first(rests, (s) => linesNearCursor(s, cursor, gameText))
+    ?? (found.length ? undefined : first(rests, (s) => textUnderCursor(s, cursor)));
   return withTerms(card, found);
 }
 
+/** Resmî Türkçesi bulunamayan satırları motora çevirtir; art arda gelenler bir cümlenin parçası olabileceği için birleştirilir. Değişen olduysa true döner. */
+export async function fillWithMachine(card: Card): Promise<boolean> {
+  const groups: Array<{ section: number; at: number; size: number; source: string }> = [];
+  card.sections.forEach((rows, section) => rows.forEach((r, at) => {
+    if (r.translated || !isTranslatable(r.source)) return;
+    const last = groups.at(-1);
+    if (last?.section === section && last.at + last.size === at && !/[.!?:]$/.test(last.source)) {
+      last.size++;
+      last.source += ` ${r.source}`;
+    } else groups.push({ section, at, size: 1, source: r.source });
+  }));
+  if (!groups.length) return false;
+  const texts = await machineTranslate(groups.map((g) => g.source));
+  // Sondan başlanır ki öndekilerin yeri kaymasın.
+  groups.map((g, i) => ({ ...g, text: texts[i] })).reverse().forEach(({ section, at, size, source, text }) => {
+    if (text.trim()) card.sections[section].splice(at, size, { source, text, translated: true, kind: "text", machine: true });
+  });
+  return true;
+}
+
 export function showCard(root: HTMLElement, card: Card) {
-  const missing = language !== "en" && card.sections.flat().some((r) => !r.translated);
+  const rows = card.sections.flat();
+  const missing = language !== "en" && rows.some((r) => !r.translated), machine = language !== "en" && rows.some((r) => r.machine);
   root.replaceChildren(
     header(card),
     h("div", { className: "translation" }, ...card.sections.map((s) => h("ul", {}, ...s.map(row)))),
+    machine ? h("p", { className: "note" }, t("machineNote")) : "",
     missing ? h("p", { className: "note" }, t("untranslated")) : "");
 }
 
@@ -40,7 +64,7 @@ function header({ name, base, rarity, chips, tier }: Card) {
     chips.length > 0 && h("p", { className: "chips" }, ...chips.map((c) => h("span", {}, ...inLanguage(c.text, c.source)))));
 }
 
-function row({ source, text, translated, kind, tier }: Row) {
+function row({ source, text, translated, kind, tier, machine }: Row) {
   if (!translated) return h("li", { className: language === "en" ? "stat" : "missing" }, badge(tier), ...inLanguage(source, source));
   if (kind === "tags") {
     const english = source.split(", ");
@@ -50,7 +74,7 @@ function row({ source, text, translated, kind, tier }: Row) {
     const [label, value] = split(text), [enLabel, enValue] = split(source);
     return h("li", { className: "prop" }, h("span", {}, ...inLanguage(label, enLabel)), h("strong", {}, ...inLanguage(value, enValue)));
   }
-  return h("li", { className: kind === "name" ? "heading" : kind ?? "stat" }, badge(tier), h("span", {}, ...inLanguage(text, source)));
+  return h("li", { className: `${kind === "name" ? "heading" : kind ?? "stat"}${machine ? " machine" : ""}` }, badge(tier), h("span", {}, ...inLanguage(text, source)));
 }
 
 function split(line: string): [label: string, value: string] {

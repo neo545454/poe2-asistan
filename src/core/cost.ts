@@ -1,5 +1,5 @@
 import type { Goal, Summary } from "../api";
-import type { Search } from "./query";
+import { type Search, fitSearch } from "./query";
 import { dps, skillPairs } from "./stats";
 import type { WantedSearch } from "./wanted";
 
@@ -25,7 +25,11 @@ export function keepingSearch({ item, search }: WantedSearch, affixes: number): 
     const damage = weapon && f.path === "equipment_filters.dps";
     return { ...f, on: mine || !!damage };
   });
-  return { search: { ...search, filters }, own, max: Math.min(own, Math.max(0, MAX_AFFIXES - affixes)) };
+  const max = Math.min(own, Math.max(0, MAX_AFFIXES - affixes));
+  // Site ağır aramayı geri çevirir; sığmayan özellikler sayılmadan aranır.
+  const fitted = fitSearch({ ...search, filters, keep: max || undefined });
+  const counted = fitted.search.filters.filter((f) => f.on && !f.added && f.kind === "stat").length;
+  return { search: fitted.search, own, max: Math.min(max, counted) };
 }
 
 /** Yeterli ilan çıkan en yüksek "korunan özellik" sayısını ikiye bölerek arar; hiçbirinde yeterli ilan yoksa en çok ilanlısını verir. */

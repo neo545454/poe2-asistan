@@ -1,0 +1,5 @@
+bergamot-translator-worker.js / .wasm: @browsermt/bergamot-translator 0.4.9, Mozilla Public License 2.0
+  https://github.com/browsermt/bergamot-translator
+model.bin, lex.bin, vocab.spm: Mozilla Firefox Translations, English-Turkish, Mozilla Public License 2.0
+  https://github.com/mozilla/firefox-translations-models
+Full licence text: https://www.mozilla.org/MPL/2.0/

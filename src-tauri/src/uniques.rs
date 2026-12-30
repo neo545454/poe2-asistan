@@ -79,6 +79,21 @@ impl Prices {
     }
 }
 
+/// Unique'in poe.ninja fiyatı; siteye istek gitmez.
+pub fn lookup(path: &Path, league: &str, name: &str, base: &str) -> Option<crate::rewards::Known> {
+    let prices: Prices = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+    if prices.league != league || now().saturating_sub(prices.updated) >= TOO_OLD {
+        return None;
+    }
+    let mut same: Vec<&Unique> = prices.items.iter().filter(|u| u.name == name).collect();
+    if same.iter().any(|u| u.base == base) {
+        same.retain(|u| u.base == base);
+    }
+    same.sort_by(|a, b| a.divine.total_cmp(&b.divine));
+    let (low, high) = (same.first()?, same.last()?);
+    Some(crate::rewards::Known { divine: low.divine, exalted: low.divine * prices.exalted, thin: low.listings < FEW, more: high.divine > low.divine * 1.5, at: prices.updated })
+}
+
 async fn download(league: String) -> Option<Prices> {
     let client = client()?;
     let mut prices = Prices { league, updated: now(), ..Default::default() };

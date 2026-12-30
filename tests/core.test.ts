@@ -2,9 +2,11 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { cardFromText } from "../src/core/card";
 import { GameData, isForeignItem } from "../src/core/data";
+import { GameText } from "../src/core/game-text";
+import { isTranslatable } from "../src/core/machine";
 import { highlightParts } from "../src/core/highlight";
 import { parseItem } from "../src/core/parser";
-import { buildExchange, buildQuery, createSearch, limits, siteUrl } from "../src/core/query";
+import { buildExchange, buildQuery, createSearch, fitSearch, lightQuery, limits, setPercent, siteUrl, weight } from "../src/core/query";
 import { change, dps, formatStat, statName } from "../src/core/stats";
 import { uncalculated } from "../src/ui/compare";
 import { rewardText } from "../src/ui/rewards";
@@ -19,8 +21,8 @@ import { findStats, statChoices, toFilter } from "../src/core/stat-search";
 import { cheapestCut, keepingSearch, medianPrice, mostKept } from "../src/core/cost";
 import { wantedSearch } from "../src/core/wanted";
 import { GOALS, guideSearch } from "../src/core/expedition-guide";
-import { listingLines } from "../src/ui/market";
-import { type GemName, type ScreenLine, cardFromScreen, linesNearCursor } from "../src/core/screen";
+import { duration, knownText, listingLines } from "../src/ui/market";
+import { type GemName, type ScreenLine, cardFromScreen, linesNearCursor, textUnderCursor } from "../src/core/screen";
 import { addDescriptions, addGemLines, addTemplates, toTurkish, translateLine, translateLines, translateStat } from "../src/core/turkish";
 
 const read = (path: string) => JSON.parse(readFileSync(path, "utf8"));
@@ -556,6 +558,37 @@ describe("ekranda eksik kalan kartlar", () => {
   });
 });
 
+describe("oyunun resmî metinleri", () => {
+  const game = new GameText([
+    ["Your inventory is full.", "Envanterin dolu."], ["Inventory", "Envanter"], ["{0} hours", "{0} saat"], ["{0} has joined the party.", "{0} gruba katıldı."],
+    ["The seal is broken, exile. Whatever slept beneath the monastery is awake now, and it will not sleep again until it has fed.", "Mühür kırıldı, sürgün. Manastırın altında uyuyan her neyse uyandı ve karnı doymadan bir daha uyumayacak."],
+  ]);
+  const line = (text: string, x: number, y: number, left = x - 0.1): ScreenLine => ({ text, x, y, left, height: 0.015 });
+
+  test("satırlara bölünmüş ve hatalı okunan diyalog bulunur", () => {
+    const lines = ["The seaI is broken, exi1e. Whatever slept", "beneath the monastery is awake now, and it", "wil not sleep again until it has fed.", "Inventory"];
+    expect(game.find(lines, 0)).toMatchObject({ size: 3, row: { translated: true, text: expect.stringMatching(/^Mühür kırıldı/) } });
+    expect(game.find(lines, 3)?.row.text).toBe("Envanter");
+    // Kaydırılmış diyalogun ortası
+    expect(game.find(["beneath the monastery is awake now, and it", "will not sleep again until"], 0)?.row.text).toMatch(/^Mühür/);
+    expect(game.find(["WTB mageblood 50 div whisper me"], 0)).toBeUndefined();
+  });
+
+  test("sayı ve ad yerine konur", () => {
+    expect(game.find(["12 hours"], 0)?.row.text).toBe("12 saat");
+    expect(game.find(["Ana has joined the party."], 0)?.row.text).toBe("Ana gruba katıldı.");
+  });
+
+  test("farenin altındaki yazı seçilir, tanınmayan olduğu gibi alınır", () => {
+    const screen = [line("Inventory", 0.2, 0.2), line("Your inventory is full.", 0.6, 0.7), line("some player chat here", 0.9, 0.1)];
+    expect(linesNearCursor(screen, [0.2, 0.2], game)?.sections[0].map((r) => r.text)).toEqual(["Envanter"]);
+    expect(linesNearCursor(screen, [0.6, 0.7], game)?.sections[0].map((r) => r.text)).toEqual(["Envanterin dolu."]);
+    expect(textUnderCursor(screen, [0.9, 0.1])?.sections[0]).toEqual([{ source: "some player chat here", text: "some player chat here", translated: false }]);
+    expect(textUnderCursor(screen, [0.4, 0.4])).toBeUndefined();
+    expect([isTranslatable("some player chat"), isTranslatable("satılık kılıç"), isTranslatable("12:45 %")]).toEqual([true, false, false]);
+  });
+});
+
 describe("ödül fiyatları", () => {
   const row = { y: 0, amount: 1, exalted: 17.85, divine: 0.061, thin: false, pending: null };
   test("birim, basamak ve belirsizlik", () => {
@@ -600,6 +633,57 @@ describe("önerilen özelliği pazarda arama", () => {
     expect(stats(1)[1]).toMatchObject({ type: "count", value: { min: 1 } });
     expect(stats(1)[1].filters).toHaveLength(2);
     expect(stats(0)).toHaveLength(1);
+  });
+
+  test("site ağır aramayı geri çevirmesin diye arama hafifletilir", () => {
+    // Sitenin bildirdiği değerler: 95 geçti, bütün özellikler (110) geçmedi.
+    const all = (name: string) => { const s = search(name); s.filters.forEach((f) => (f.on = true)); return s; };
+    expect(weight(buildQuery(search("MagicItem"), "securable"))).toBe(60);
+    expect(weight(buildQuery(all("RareItem"), "securable"))).toBe(110);
+    for (const name of Object.keys(texts).filter((n) => parseItem(texts[n], data))) {
+      const { search: light, dropped } = fitSearch(all(name));
+      expect(weight(lightQuery(light, "securable")), name).toBeLessThanOrEqual(100);
+      expect(light.filters.filter((f) => f.on).length + dropped.length).toBe(light.filters.length);
+    }
+    // Sığan aramaya dokunulmaz.
+    expect(fitSearch(search("RareItem")).dropped).toEqual([]);
+    // Satıcı birleştirmesi bırakılınca sığıyor, özellik kapanmıyor.
+    expect(fitSearch(all("RareItem")).dropped).toEqual([]);
+    // Kullanıcının eklediği özellik kalır.
+    const mine = all("ItemAllTheModifierTypes");
+    mine.filters.at(-1)!.added = true;
+    const { search: light, dropped } = fitSearch(mine);
+    expect(dropped.length).toBeGreaterThan(0);
+    expect(light.filters.at(-1)!.on).toBe(true);
+  });
+
+  test("yüzde sonradan değişince sınırlar da değişir, elle yazılan kalır", () => {
+    for (const name of ["RareItem", "ArmourHighValueRareItem", "UniqueItem"]) {
+      for (const percent of [0, 25]) {
+        const changed = search(name, 10);
+        setPercent(changed, percent);
+        const plain = (s: typeof changed) => s.filters.map(({ key, min, max, on }) => ({ key, min, max, on }));
+        expect(plain(changed)).toEqual(plain(search(name, percent)));
+      }
+    }
+    const mine = search("RareItem");
+    const [typed, other] = mine.filters.filter((f) => f.loosen);
+    Object.assign(typed, { min: 7, typed: true });
+    setPercent(mine, 0);
+    expect(typed.min).toBe(7);
+    // 69,84 ekranda 70 görünür; arama item'ın kendisini kaçırmasın diye 69'dan başlar.
+    expect(other.value! - other.min!).toBeLessThan(1.01);
+  });
+
+  test("bilinen fiyat okunur yazılır", () => {
+    const price = { divine: 0.02, exalted: 7.04, thin: false, more: false, at: 0 };
+    expect(knownText(price)).toBe("7 ex");
+    expect(knownText({ ...price, divine: 12.34, more: true })).toBe("12,3 div+");
+    expect(knownText({ ...price, exalted: 0.041, thin: true })).toBe("~0,04 ex");
+  });
+
+  test("bekleme süresi okunur yazılır", () => {
+    expect([duration(45), duration(600), duration(61)]).toEqual(["45 sn", "10 dk", "1 dk 1 sn"]);
   });
 
   test("maliyet: yeterli ilan çıkan en sıkı arama seçilir", async () => {

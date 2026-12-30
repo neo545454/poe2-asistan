@@ -1,4 +1,5 @@
 import type { Card, Row } from "./card";
+import type { GameText } from "./game-text";
 import { distance, nearestLine, shape, translateLine } from "./turkish";
 
 /** Ekrandan okunan satır. Konumlar ekranın oranıdır (0–1). */
@@ -137,12 +138,14 @@ export function cardFromScreen(lines: ScreenLine[], names: GemName[], texts: Arr
   };
 }
 
-/** Tanınmayan kartta, farenin yakınındaki satırlardan çevrilebilenleri gösterir; aralarındaki çevrilemeyen satır İngilizce kalır. */
-export function linesNearCursor(lines: ScreenLine[], [x, y]: [x: number, y: number]): Card | undefined {
+interface Block { own: ScreenLine[]; area: [left: number, top: number, right: number, bottom: number]; far: number }
+
+/** Ekrandaki yazıları alt alta duran öbeklere ayırır. `far`: öbeğin fareye uzaklığı, üstündeyse 0. */
+function blocks(lines: ScreenLine[], [x, y]: [x: number, y: number], least: RegExp): Block[] {
   const right = (l: ScreenLine) => 2 * l.x - l.left;
   const outside = (from: number, to: number, at: number) => Math.max(from - at, at - to, 0);
-  const rest = lines.filter((l) => /[a-z]{3}/i.test(l.text)).sort((a, b) => a.y - b.y);
-  let best: { score: number; card: Card } | undefined;
+  const rest = lines.filter((l) => least.test(l.text)).sort((a, b) => a.y - b.y);
+  const out: Block[] = [];
   while (rest.length) {
     // Kartın satırları ortalı ya da soldan hizalıdır.
     const own = [rest.shift()!];
@@ -152,25 +155,46 @@ export function linesNearCursor(lines: ScreenLine[], [x, y]: [x: number, y: numb
       if (near && (Math.abs(line.x - own[0].x) < 0.015 || Math.abs(line.left - own[0].left) < 0.006)) own.push(...rest.splice(i, 1));
       else i++;
     }
-    const area: Card["area"] = [Math.min(...own.map((l) => l.left)), own[0].y, Math.max(...own.map(right)), own[own.length - 1].y];
-    const far = outside(area[0], area[2], x) + outside(area[1], area[3], y);
+    const area: Block["area"] = [Math.min(...own.map((l) => l.left)), own[0].y, Math.max(...own.map(right)), own[own.length - 1].y];
+    // Satırın yeri ortasıdır; harflerin üstü ve altı da yazının içi sayılır.
+    const half = own[0].height * 0.7;
+    out.push({ own, area, far: outside(area[0], area[2], x) + outside(area[1] - half, area[3] + half, y) });
+  }
+  return out;
+}
+
+/** Tanınmayan kartta, farenin yakınındaki satırlardan çevrilebilenleri gösterir; aralarındaki çevrilemeyen satır İngilizce kalır. */
+export function linesNearCursor(lines: ScreenLine[], cursor: [x: number, y: number], game?: GameText): Card | undefined {
+  let best: { score: number; card: Card } | undefined;
+  for (const { own, area, far } of blocks(lines, cursor, /[a-z]{3}/i)) {
     if (far > 0.25) continue;
+    const texts = own.map((l) => l.text);
 
     const rows: Row[] = [];
     let letters = 0;
     for (let at = 0; at < own.length;) {
       let size = Math.min(4, own.length - at), row: Row | undefined;
-      for (; size > 0 && !row; size--) row = nearestLine(own.slice(at, at + size).map((l) => l.text).join(" "));
+      for (; size > 0 && !row; size--) row = nearestLine(texts.slice(at, at + size).join(" "));
+      // Diyalog ve görev yazısı daha çok satır kaplıyorsa o geçerlidir.
+      const text = game?.find(texts, at);
+      if (text && (!row || text.size > size + 1)) [row, size] = [text.row, text.size - 1];
       if (row) letters += shape(row.source).length;
       rows.push(row ?? { source: own[at].text, text: own[at].text, translated: false });
       at += row ? size + 1 : 1;
     }
-    if (letters < 10) continue;
+    // Farenin tam üstündeki kısa yazı (düğme, başlık) da çevrilir.
+    if (letters < (far ? 10 : 3)) continue;
     const start = rows.findIndex((r) => r.translated), end = rows.length - [...rows].reverse().findIndex((r) => r.translated);
-    const score = letters * (1 - far * 3);
+    const score = letters * (1 - far * 3) * (far ? 1 : 3);
     if (!best || score > best.score) {
       best = { score, card: { name: start && /^[^.]{3,40}$/.test(rows[0].source) ? titleCase(rows[0].source) : undefined, rarity: "gem", chips: [], area, sections: [rows.slice(start, end)] } };
     }
   }
   return best?.card;
+}
+
+/** Hiçbir şey tanınmadıysa farenin altındaki yazı olduğu gibi alınır; çevirisini motor yapar. */
+export function textUnderCursor(lines: ScreenLine[], cursor: [x: number, y: number]): Card | undefined {
+  const near = blocks(lines, cursor, /[a-z]{2}/i).filter((b) => b.far < 0.02).sort((a, b) => a.far - b.far)[0];
+  return near && { rarity: "gem", chips: [], area: near.area, sections: [near.own.map((l) => ({ source: l.text, text: l.text, translated: false }))] };
 }
