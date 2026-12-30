@@ -301,8 +301,20 @@ fn worn(at: Rect, (w, h): (i32, i32)) -> bool {
     x > w as f32 - 0.685 * h && y < 0.555 * h
 }
 
+/// İki görüntü aynı şeyi mi gösteriyor? Üstüne gelinen item'ın zemini hafifçe renk değiştirir; bu sayılmaz.
+fn same_picture(a: &Shot, b: &Shot) -> bool {
+    if (a.w, a.h) != (b.w, b.h) {
+        return false;
+    }
+    let differs = |(a, b): (&[u8], &[u8])| a.iter().zip(b).take(3).any(|(a, b)| a.abs_diff(*b) > 45);
+    let pixels = a.bgra.len() / 4;
+    a.bgra.chunks_exact(4).zip(b.bgra.chunks_exact(4)).filter(|p| differs(*p)).count() * 3 <= pixels
+}
+
 #[derive(Default)]
 struct Watcher {
+    /// Simgesinden tanınan değerli item'ların yeri ve o andaki görüntüsü. Görüntü değişince işaret hemen kalkar.
+    icons: Vec<(Rect, usize, Shot)>,
     screen: (i32, i32),
     finder: Finder,
     labels: Vec<Label>,
@@ -321,6 +333,7 @@ impl Watcher {
             self.labels.clear();
         }
         self.finder.scan(shot, &book.icons, &self.wanted);
+        self.icons = self.finder.seen().iter().filter(|s| !worn(s.area, self.screen)).map(|s| (s.area, s.icon, crop(shot, s.area))).collect();
         let mut old = std::mem::take(&mut self.labels);
         let mut reads = 0;
         for area in labels::boxes(shot, scale) {
@@ -355,8 +368,13 @@ impl Watcher {
         self.labels.retain(|l| l.misses < 2);
     }
 
+    /// Envanter kapanınca ya da item yerinden alınınca işaretini kaldırır; ekranın tamamına yeniden bakılması beklenmez.
+    fn check(&mut self, take: impl Fn(Rect) -> Option<Shot>) {
+        self.icons.retain(|(area, _, old)| take(*area).is_some_and(|new| same_picture(old, &new)));
+    }
+
     fn marks(&self, book: &Book) -> Vec<Mark> {
-        let icons = self.finder.seen().iter().filter(|s| !worn(s.area, self.screen)).filter_map(|s| Some(Mark { x: s.area.x, y: s.area.y, w: s.area.w, h: s.area.h, ground: false, tag: book.icon(s.icon)? }));
+        let icons = self.icons.iter().filter_map(|(at, icon, _)| Some(Mark { x: at.x, y: at.y, w: at.w, h: at.h, ground: false, tag: book.icon(*icon)? }));
         let labels = self.labels.iter().flat_map(|l| l.items.iter().map(|(at, tag)| Mark { x: l.area.x + at.x, y: l.area.y + at.y, w: at.w, h: at.h, ground: true, tag: tag.clone() }));
         icons.chain(labels).collect()
     }
@@ -420,17 +438,16 @@ pub fn watch(handle: AppHandle) {
             used = Some(current.clone());
         }
         let shot = handle.state::<App>().screen.lock().unwrap().clone();
+        let take = |part: Rect| league::capture(Rect { x: view.rect.x + part.x, y: view.rect.y + part.y, ..part });
         match shot.filter(|s| usable && last.as_ref().is_none_or(|l| !Arc::ptr_eq(l, s)) && (s.w, s.h) == (view.rect.w, view.rect.h)) {
             Some(shot) => {
                 watcher.look(&shot, &current, least as f64 / current.prices.exalted.max(1.0));
                 last = Some(shot);
             }
-            None if watcher.moving() => {
-                let screen = view.rect;
-                watcher.follow(screen, |part| league::capture(Rect { x: screen.x + part.x, y: screen.y + part.y, ..part }));
-            }
+            None if watcher.moving() => watcher.follow(view.rect, take),
             None => {}
         }
+        watcher.check(take);
         let marks = watcher.marks(&current);
         if marks.is_empty() {
             if shown.take().is_some() {
@@ -481,6 +498,28 @@ mod tests {
         // Takılı göğüs zırhı ve kemer; envanterin en üst sırası, stash ve tribute (solda).
         assert!(at(2050, 400, 140, 210) && at(2050, 680, 140, 70));
         assert!(!at(1700, 784, 70, 70) && !at(2300, 784, 140, 210) && !at(300, 400, 140, 210));
+    }
+
+    #[test]
+    fn drops_the_mark_when_the_item_is_gone() {
+        let at = Rect { x: 100, y: 100, w: 70, h: 140 };
+        let (shot, other) = (icons::tests::empty(400, 400, 5), crop(&icons::tests::empty(400, 400, 5), Rect { x: 0, y: 0, ..at }));
+        let watcher = || Watcher { icons: vec![(at, 0, crop(&shot, at))], ..Default::default() };
+        let left = |take: &dyn Fn(Rect) -> Option<Shot>| {
+            let mut watcher = watcher();
+            watcher.check(take);
+            watcher.icons.len()
+        };
+        let tinted = |add: u8| move |mut s: Shot| {
+            s.bgra.iter_mut().for_each(|v| *v = v.saturating_add(add));
+            s
+        };
+        assert_eq!(left(&|part| Some(crop(&shot, part))), 1);
+        // İmleç item'ın üstünde
+        assert_eq!(left(&|part| Some(tinted(25)(crop(&shot, part)))), 1);
+        // Envanter kapandı
+        assert_eq!(left(&|_| Some(tinted(90)(crop(&other, Rect { x: 0, y: 0, ..at })))), 0);
+        assert_eq!(left(&|_| None), 0);
     }
 
     #[test]

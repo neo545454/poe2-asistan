@@ -10,7 +10,7 @@ export function uniqueText({ divine, exalted, thin, more, choices, ground, name 
   return ground ? `${price} · ${name}` : price;
 }
 
-/** Değerli unique'leri çerçeveler ve fiyatını yanına yazar. Konumlar ekran pikselidir. */
+/** Değerli unique'lerin yanına yalnızca fiyatını yazar, çerçeve çizmez. Konumlar ekran pikselidir. */
 export function showUniques(root: HTMLElement, { marks, font }: UniqueMarks, language: string) {
   const css = (pixels: number) => `${pixels / devicePixelRatio}px`;
   root.style.fontSize = css(font);

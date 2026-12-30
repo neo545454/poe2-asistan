@@ -32,7 +32,7 @@ const TR = {
   routeReady: "{n} taş sıralandı.",
  
   uniquePrices: "Değerli unique'leri işaretle", uniqueLeast: "En az şu kadar ederse", uniqueMaybe: "{p} olabilir · {n}",
-  uniqueHint: "Değerli bir unique yerde, envanterinde, stash'te ya da tribute'ta görünürse çerçevelenir ve fiyatı yazar. Giydiklerin işaretlenmez. Yerde tanımlanmamış duran item'ın hangi unique olduğu belli olmayabilir; o zaman olabileceklerin en pahalısı 'olabilir' diye yazar. + işareti: aynı görünen daha pahalı bir hâli var. Fiyatlar poe.ninja'dan saatte bir alınır, ekran görüntüsü kaydedilmez ve gönderilmez.",
+  uniqueHint: "Değerli bir unique yerde, envanterinde, stash'te ya da tribute'ta görünürse yanında fiyatı yazar. Giydiklerin işaretlenmez. Yerde tanımlanmamış duran item'ın hangi unique olduğu belli olmayabilir; o zaman olabileceklerin en pahalısı 'olabilir' diye yazar. + işareti: aynı görünen daha pahalı bir hâli var. Fiyatlar poe.ninja'dan saatte bir alınır, ekran görüntüsü kaydedilmez ve gönderilmez.",
   rewardPrices: "Kalguuran Expedition ödül fiyatları", on: "Açık", off: "Kapalı", rewardUnknown: "fiyat yok", rewardPending: "aranıyor…", rewardQueued: "sırada: {n}", rewardEach: "tanesi {p}",
   rewardHint: "Ödül fiyatları açıkken oyun ekranı saniyede bir iki kez alınır ve ödül paneli aranır; panel görününce fiyatlar yanına yazılır. Görüntü kaydedilmez ve hiçbir yere gönderilmez. Fiyatlar poe.ninja'dan gelir; skill ödülleri trade sitesinde kendiliğinden, birer birer aranır (istek hakkının en az beşte biri sana kalır, sonuç 3 saat saklanır). ~ işareti: az satıldığı için fiyat kesin değil.",
   popupSize: "Oyundaki pencerenin boyutu", size_70: "Çok küçük", size_80: "Küçük", size_90: "Orta", size_100: "Büyük",
@@ -148,7 +148,7 @@ const EN: Record<Key, string> = {
   routeReady: "{n} remnants ordered.",
  
   uniquePrices: "Mark valuable uniques", uniqueLeast: "Worth at least", uniqueMaybe: "maybe {p} · {n}",
-  uniqueHint: "When a valuable unique is visible on the ground, in your inventory, in the stash or in the tribute window, it is framed and its price is shown. Items you are wearing are not marked. An unidentified item on the ground can be one of several uniques; then the most expensive one is shown with 'maybe'. + means a version that looks the same is worth more. Prices come from poe.ninja once an hour; the screen image is not saved or sent.",
+  uniqueHint: "When a valuable unique is visible on the ground, in your inventory, in the stash or in the tribute window, its price is shown next to it. Items you are wearing are not marked. An unidentified item on the ground can be one of several uniques; then the most expensive one is shown with 'maybe'. + means a version that looks the same is worth more. Prices come from poe.ninja once an hour; the screen image is not saved or sent.",
   rewardPrices: "Kalguuran Expedition reward prices", on: "On", off: "Off", rewardUnknown: "no price", rewardPending: "searching…", rewardQueued: "in line: {n}", rewardEach: "{p} each",
   rewardHint: "While reward prices are on, the game screen is captured once or twice a second to look for the reward panel; when it appears, prices are written next to it. The image is not saved or sent anywhere. Prices come from poe.ninja; skill rewards are searched on the trade site automatically, one by one (at least a fifth of the request limit is left for you, results are kept for 3 hours). ~ means few are traded, so the price is uncertain.",
   popupSize: "In-game window size", size_70: "Very small", size_80: "Small", size_90: "Medium", size_100: "Large",
