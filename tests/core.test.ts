@@ -11,7 +11,6 @@ import { change, dps, formatStat, statName } from "../src/core/stats";
 import { uncalculated } from "../src/ui/compare";
 import { rewardText } from "../src/ui/rewards";
 import { uniqueText } from "../src/ui/uniques";
-import { Motion } from "../src/ui/route";
 import { type Term, termsFromScreen, withTerms, withoutTerms } from "../src/core/keywords";
 import { type Passive, mapFromScreen, passiveFromScreen } from "../src/core/passive";
 import { parsePatch } from "../src/core/patch";
@@ -20,8 +19,7 @@ import patchLines from "../public/data/patch-tr.json";
 import { findStats, statChoices, toFilter } from "../src/core/stat-search";
 import { cheapestCut, keepingSearch, medianPrice, mostKept } from "../src/core/cost";
 import { wantedSearch } from "../src/core/wanted";
-import { GOALS, guideSearch } from "../src/core/expedition-guide";
-import { duration, knownText, listingLines } from "../src/ui/market";
+import { duration, knownText } from "../src/ui/market";
 import { type GemName, type ScreenLine, cardFromScreen, linesNearCursor, textUnderCursor } from "../src/core/screen";
 import { addDescriptions, addGemLines, addTemplates, toTurkish, translateLine, translateLines, translateStat } from "../src/core/turkish";
 
@@ -635,6 +633,18 @@ describe("önerilen özelliği pazarda arama", () => {
     expect(stats(0)).toHaveLength(1);
   });
 
+  test("oyunun araya koyduğu görünmez karakter özelliği tanınmaz yapmaz", () => {
+    const line = "20(15-25)% increased Quantity of \u200BExpedition Logbooks dropped by Runic Monsters in Map";
+    const item = parseItem(`Item Class: Tablet\nRarity: Rare\nPhoenix Invocation\nExpedition Tablet\n--------\nItem Level: 81\n--------\n{ Suffix Modifier "of Knowledge" (Tier: 1) }\n${line}`, data)!;
+    const made = createSearch(item, 0);
+    expect(made.unmatched).toEqual([]);
+    expect(made.filters.find((f) => f.kind === "stat")).toMatchObject({ ids: ["explicit.stat_1083387327"], min: 20 });
+    expect(toTurkish(line)).toBe("Haritada Runik canavarların düşürdüğü Expedition Logbook miktarı %20(15-25) artar");
+    // Temel adı da aranan her özellik kadar ağırdır.
+    const body = buildQuery(search("RareItem"), "securable");
+    expect(weight({ ...body, query: { ...body.query, type: "Ring" } })).toBe(weight({ ...body, query: { ...body.query, type: undefined } }) + 5);
+  });
+
   test("site ağır aramayı geri çevirmesin diye arama hafifletilir", () => {
     // Sitenin bildirdiği değerler: 95 geçti, bütün özellikler (110) geçmedi.
     const all = (name: string) => { const s = search(name); s.filters.forEach((f) => (f.on = true)); return s; };
@@ -839,23 +849,6 @@ describe("atlas, waystone ve tablet yazıları", () => {
   });
 });
 
-test("Expedition rotası harita kayarken onunla ilerler, durunca yerine oturur", () => {
-  const motion = new Motion();
-  expect(motion.place(1000)).toEqual([0, 0, false]);
-  // Harita saniyede 250 piksel kayıyor; ölçümler düzensiz aralıklarla ve gecikerek geliyor.
-  for (const at of [1000, 1031, 1052, 1110, 1128]) motion.measure((at - 1000) / 4, 0, at);
-  for (const now of [1140, 1190, 1250]) expect(motion.place(now)[0]).toBeCloseTo((now + 26 - 1000) / 4, 5);
-  // Yeni ölçüm gelmezse sonsuza dek kaymaz.
-  expect(motion.place(1300)).toEqual([32, 0, false]);
-  // Karakter durdu.
-  motion.measure(40, 0, 1160);
-  motion.measure(40, 0, 1190);
-  expect(motion.place(1195)).toEqual([40, 0, false]);
-  // Harita başka yere atladı.
-  motion.measure(900, 0, 1220);
-  expect(motion.place(1222)).toEqual([900, 0, false]);
-});
-
 test("İngilizce olmayan item metni ayırt edilir", () => {
   expect(isForeignItem("Başka dilde başlık\r\n--------\r\nözellik")).toBe(true);
   expect(isForeignItem("Item Class: Bows\n--------\nx")).toBe(false);
@@ -870,38 +863,7 @@ test("unique işaretinin yazısı", () => {
   expect(uniqueText({ ...mark, ground: true, choices: 4 }, "tr")).toBe("297 div olabilir · Headhunter");
 });
 
-describe("Expedition rehberi", () => {
-  test("waystone araması T15 ve önerilen üç değeri ister", () => {
-    const { query } = buildQuery(guideSearch("waystone", 0, data).search, "securable");
-    expect(query.filters.map_filters.filters).toEqual({ map_tier: { min: 15, max: 15 }, map_magic_monsters: { min: 30, max: undefined }, map_rare_monsters: { min: 30, max: undefined }, map_iir: { min: 20, max: undefined } });
-    expect(query.filters.type_filters.filters.category).toEqual({ option: "map.waystone" });
-    expect(query).not.toHaveProperty("type");
-  });
-
-  test("tablet araması kullanılmamış Expedition Tablet'leri ister", () => {
-    const { query } = buildQuery(guideSearch("tablet", 1, data).search, "securable");
-    expect(query).toMatchObject({ type: "Expedition Tablet" });
-    expect(query.stats).toEqual([{ type: "and", filters: [
-      { id: "implicit.stat_1714888636", value: { min: 10, max: undefined } }, { id: "explicit.stat_3653794255" }, { id: "explicit.stat_3871299443" }] }]);
-  });
-
-  test("önerilen her özellik sitede aranabilir ve listeden yeniden eklenebilir", () => {
-    for (const [kind, count] of [["waystone", 7], ["tablet", 13]] as const) {
-      GOALS[kind].forEach((goal, i) => {
-        const { search } = guideSearch(kind, i, data);
-        expect(search.filters).toHaveLength(count);
-        expect(search.filters.filter((f) => f.on)).toHaveLength(Object.keys(goal.on).length);
-      });
-    }
-    expect(findStats(statChoices(data), "canavar etkinliği", "Map")[0].filter.path).toBe("map_filters.map_magic_monsters");
-    expect(findStats(statChoices(data), "canavar etkinliği", "Ring").some((c) => c.filter.path)).toBe(false);
-  });
-
-  test("ilandaki item'ın değerleri okunur yazılır", () => {
-    expect(listingLines({
-      properties: [{ name: "Tablet", values: [] }, { name: "[MonsterEffectiveness|Monster Effectiveness]", values: [["+31%", 1]] }],
-      implicitMods: ["10 uses remaining"],
-      explicitMods: [{ description: "Map contains 17% increased number of [Runic] Monster Markers" }],
-    })).toEqual(["Monster Effectiveness: +31%", "10 uses remaining", "Map contains 17% increased number of Runic Monster Markers"]);
-  });
+test("harita özellikleri listeden yalnızca haritalara eklenebilir", () => {
+  expect(findStats(statChoices(data), "canavar etkinliği", "Map")[0].filter.path).toBe("map_filters.map_magic_monsters");
+  expect(findStats(statChoices(data), "canavar etkinliği", "Ring").some((c) => c.filter.path)).toBe(false);
 });

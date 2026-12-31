@@ -4,7 +4,7 @@ import type { Term } from "./keywords";
 import type { Passive } from "./passive";
 import type { GemName, ScreenLine } from "./screen";
 import { addPatchLines } from "./patch-tr";
-import { addDescriptions, addGemLines, addTemplates } from "./turkish";
+import { addDescriptions, addGemLines, addTemplates, visible } from "./turkish";
 
 export interface Matcher { string: string; advanced?: string; negate?: true; value?: number }
 export interface Stat {
@@ -173,6 +173,7 @@ export function loadGameText(): Promise<void> {
 let client: Promise<ClientTurkish> | undefined;
 /** Türkçe oyundan kopyalanan item'ın İngilizcesi; başka metinler olduğu gibi döner. Sözlük yalnızca gerekince okunur. */
 export async function englishItem(text: string): Promise<string> {
+  text = visible(text);
   if (!isForeignItem(text)) return text;
   client ??= get("client-tr").then((texts) => new ClientTurkish(texts));
   return (await client).item(text) ?? text;

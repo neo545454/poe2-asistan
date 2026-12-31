@@ -301,8 +301,11 @@ function skillSubject(text: string): string | undefined {
 export const toTurkish = (english: string): string =>
   translateStat(english.replace(/\n/g, " ")) ?? translateStat(english) ?? english.split("\n").map((l) => translateLine(l).text).join("\n");
 
+/** Oyunun metinlere koyduğu görünmez karakterler: "Quantity of \u200BExpedition Logbooks" */
+export const visible = (text: string) => text.replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, "");
+
 /** Oyunun satır sonuna eklediği, oyuncuya bir şey anlatmayan işaretleri atar. */
-export const plain = (line: string) => line.replace(/ — Unscalable Value$/, "").replaceAll("(...)", "");
+export const plain = (line: string) => visible(line).replace(/ — Unscalable Value$/, "").replaceAll("(...)", "");
 
 const words = (text: string) =>
   text.replace(/[A-Za-z]+(?: [A-Za-z]+)*/g, (part) => WORDS[part] ?? part.split(" ").map((w) => WORDS[w] ?? w).join(" "));

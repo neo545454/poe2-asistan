@@ -1,12 +1,10 @@
 mod build;
 mod engine;
-mod expedition;
 mod game;
 mod icons;
 mod labels;
 mod league;
 mod limiter;
-mod mapicons;
 mod names;
 mod patches;
 mod pob;
@@ -72,13 +70,6 @@ struct App {
     opened: AtomicU64,
     /// Açılıştaki program dosyasının zamanı; değiştiyse yeni sürüm kurulmuştur.
     built: Option<std::time::SystemTime>,
-    /// Expedition rotasını çizen iş parçacığına giden tuşlar.
-    expedition: std::sync::mpsc::Sender<expedition::Action>,
-    /// Expedition haritası okunuyor mu? Rota tuşları yalnızca o zaman çalışır.
-    surveying: AtomicBool,
-    survey_status: Mutex<expedition::Status>,
-    /// Expedition okunurken paneli açılan son taş.
-    stone: Mutex<Option<runes::Inspected>>,
     /// Ekranın son tam görüntüsü. Unique işaretleri için ikinci kez alınmaz.
     screen: Mutex<Option<Arc<league::Shot>>>,
 }
@@ -91,7 +82,7 @@ fn get_settings(app: State<App>) -> Settings {
 #[tauri::command]
 fn save_settings(handle: AppHandle, app: State<App>, settings: Settings) -> Result<(), String> {
     let mut keys = Vec::new();
-    for key in [&settings.price_hotkey, &settings.translate_hotkey, &settings.app_hotkey, &settings.survey_hotkey, &settings.finish_hotkey] {
+    for key in [&settings.price_hotkey, &settings.translate_hotkey, &settings.app_hotkey] {
         let key = Shortcut::from_str(key).map_err(|_| "hotkey_invalid")?;
         if keys.contains(&key) {
             return Err("hotkey_same".into());
@@ -103,23 +94,6 @@ fn save_settings(handle: AppHandle, app: State<App>, settings: Settings) -> Resu
     *app.settings.lock().unwrap() = settings.clone();
     let _ = handle.emit("settings", settings);
     Ok(())
-}
-
-/// Expedition haritasını okumayı başlatır ya da bitirir.
-#[tauri::command]
-fn survey(app: State<App>, start: bool) {
-    let _ = app.expedition.send(if start { expedition::Action::Start } else { expedition::Action::Stop });
-}
-
-/// Paneli açılmış taşları sıralar.
-#[tauri::command]
-fn finish_survey(app: State<App>) {
-    let _ = app.expedition.send(expedition::Action::Finish);
-}
-
-#[tauri::command]
-fn survey_status(app: State<App>) -> expedition::Status {
-    app.survey_status.lock().unwrap().clone()
 }
 
 /// Yazılar, boşluklar ve pencere aynı oranda küçülür.
@@ -396,7 +370,7 @@ fn watch_drawing(handle: &AppHandle) {
 }
 
 fn restart_quietly(handle: &AppHandle, started: std::time::Instant) {
-    for label in ["rewards", "uniques", "route"] {
+    for label in ["rewards", "uniques"] {
         if let Some(Ok(hwnd)) = handle.get_webview_window(label).map(|w| w.hwnd()) {
             game::hide(hwnd.0);
         }
@@ -463,13 +437,15 @@ fn open_popup(handle: AppHandle, mode: &'static str) {
         return;
     }
     let _copying = Copying(handle.clone());
+    let started = std::time::Instant::now();
+    let note = |what: &str| log_key(&app.settings_path, mode, what, started.elapsed());
     // Açık pencere yeni kartın üstünde olabilir; ekran alınmadan önce kapanır.
     if popup_visible(&handle) {
         hide_popup(&handle);
-        if !game::is_foreground() {
-            game::focus_under_cursor();
-        }
         game::wait_for_screen();
+    }
+    if !game::is_foreground() {
+        game::focus_under_cursor();
     }
     if let Some(mut view) = game::view() {
         view.scale *= app.settings.lock().unwrap().popup_scale();
@@ -490,9 +466,21 @@ fn open_popup(handle: AppHandle, mode: &'static str) {
                 }
             });
         }
-        let text = if mode == "price" { game::copy_hovered(350, 350) } else { game::copy_hovered(200, 100) };
+        let text = if mode == "price" { game::copy_hovered(&[350, 350, 500]) } else { game::copy_hovered(&[200, 100]) };
         // Metin geldiyse ekran yalnızca kartın yeri için gerekir; okuma gecikirse beklenmez.
-        let limit = if text.is_some() { 400 } else { 3000 };
+        // Fiyat için metin gelmediyse ekran hiç kullanılmaz; beklenirse o sırada yeniden basılan tuş boşa giderdi.
+        let limit = match (text.is_some(), mode) {
+            (true, _) => 400,
+            (false, "price") => 0,
+            _ => 3000,
+        };
+        note(if game::BROKEN.load(Ordering::SeqCst) {
+            "ekran kartı çöktü, pencere gösterilemiyor"
+        } else if text.is_some() {
+            "tamam"
+        } else {
+            "item metni gelmedi"
+        });
         let lines = lines.recv_timeout(Duration::from_millis(limit)).ok();
         let tip = text.as_ref().zip(lines.as_ref()).and_then(|(text, lines)| league::find_tip(lines, text, view.rect));
         let screens = if mode != "translate" {
@@ -524,6 +512,19 @@ fn open_popup(handle: AppHandle, mode: &'static str) {
                 }
             });
         }
+    } else {
+        note("oyun önde değil");
+    }
+}
+
+/// Kısayolun her basılışının sonucu `hotkeys.log` dosyasına yazılır; item'ın kendisi yazılmaz.
+fn log_key(settings: &std::path::Path, mode: &str, what: &str, took: Duration) {
+    use std::io::Write;
+    let path = settings.with_file_name("hotkeys.log");
+    let full = path.metadata().is_ok_and(|m| m.len() > 100_000);
+    let file = std::fs::OpenOptions::new().create(true).write(true).append(!full).truncate(full).open(path);
+    if let Ok(mut file) = file {
+        let _ = writeln!(file, "{} {mode} {what} {} ms", rewards::now(), took.as_millis());
     }
 }
 
@@ -553,6 +554,8 @@ fn watch_build(handle: AppHandle) {
 /// Kısayollar yalnızca oyun veya oyunun üstünde açılan pencere öndeyken kayıtlıdır; diğer programlarda Ctrl+D ve Ctrl+T çalışmaya devam eder.
 fn watch_game(handle: AppHandle) {
     let mut active: Vec<Shortcut> = Vec::new();
+    // Başka bir programın tuttuğu tuşlar: bırakılınca alınabilsin diye yeniden denenir, uyarı bir kez verilir.
+    let mut busy: Vec<Shortcut> = Vec::new();
     loop {
         handle.state::<App>().build.close_when_idle();
         let mut wanted = Vec::new();
@@ -573,16 +576,6 @@ fn watch_game(handle: AppHandle) {
                 wanted.push(key);
             }
         }
-        if in_game {
-            let app = handle.state::<App>();
-            let settings = app.settings.lock().unwrap();
-            let finish = app.surveying.load(Ordering::SeqCst).then_some(&settings.finish_hotkey);
-            for key in [Some(&settings.survey_hotkey), finish].into_iter().flatten().filter_map(|key| Shortcut::from_str(key).ok()) {
-                if !wanted.contains(&key) {
-                    wanted.push(key);
-                }
-            }
-        }
         if in_game && popup_visible(&handle) {
             if clicked {
                 hide_popup(&handle);
@@ -590,18 +583,27 @@ fn watch_game(handle: AppHandle) {
                 wanted.extend(Shortcut::from_str("Escape").ok());
             }
         }
+        busy.retain(|s| wanted.contains(s));
         if wanted != active {
             let shortcuts = handle.global_shortcut();
             for old in active.iter().filter(|s| !wanted.contains(s)) {
                 let _ = shortcuts.unregister(*old);
             }
+            let mut held = Vec::new();
             for new in wanted.iter().filter(|s| !active.contains(s)) {
                 let extra = with_alt(&handle.state::<App>().settings.lock().unwrap().translate_hotkey) == Some(*new);
-                if shortcuts.register(*new).is_err() && !extra {
-                    let _ = handle.emit("hotkey-busy", new.into_string());
+                if shortcuts.register(*new).is_ok() {
+                    continue;
+                }
+                held.push(*new);
+                if !extra && !busy.contains(new) {
+                    busy.push(*new);
+                    let key = new.into_string();
+                    log_key(&handle.state::<App>().settings_path, &key, "tuşu başka bir program tutuyor", Duration::ZERO);
+                    let _ = handle.emit("hotkey-busy", key);
                 }
             }
-            active = wanted;
+            active = wanted.into_iter().filter(|s| !held.contains(s)).collect();
         }
         std::thread::sleep(Duration::from_millis(120));
     }
@@ -631,8 +633,8 @@ fn watch_rewards(handle: AppHandle) {
     let mut found = Vec::new();
     let mut shown: Option<(game::Rect, Vec<rewards::Row>)> = None;
     let mut misses = 0;
-    // Panelin açıldığı an ve sarı çerçeveli yuvası.
-    let (mut opened, mut gold) = (std::time::Instant::now(), Vec::new());
+    // Panelin sarı çerçeveli yuvaları.
+    let mut gold = Vec::new();
     // Açık paneldeki ödüller; kaydırıldıkça tamamlanır.
     let mut stone = runes::Stone::default();
     // Skill araması sürerken ve hemen sonrasında yenisi başlamaz: bu saniyeye kadar beklenir.
@@ -649,10 +651,7 @@ fn watch_rewards(handle: AppHandle) {
             (settings.reward_prices, settings.unique_prices, settings.league.clone())
         };
         names::watch_language(&config, &mut language);
-        // Rota için taşların rünleri, fiyatlar kapalıyken de okunur.
-        let surveying = handle.state::<App>().surveying.load(Ordering::SeqCst);
-        let captured = std::time::Instant::now();
-        let view = if enabled || surveying || uniques { game::view() } else { None };
+        let view = if enabled || uniques { game::view() } else { None };
         // Panel açıkken yalnızca onun bulunduğu şerit alınır.
         let area = view.as_ref().map(|view| match panel {
             Some(p) if p.x >= view.rect.x && p.x + p.w <= view.rect.x + view.rect.w => game::Rect { x: p.x, w: p.w, ..view.rect },
@@ -660,7 +659,7 @@ fn watch_rewards(handle: AppHandle) {
         });
         let seen = view.as_ref().zip(area).and_then(|(view, area)| {
             let shot = Arc::new(league::capture(area)?);
-            let at = if enabled || surveying { rewards::find_panel(&shot, view.rect.h) } else { None };
+            let at = if enabled { rewards::find_panel(&shot, view.rect.h) } else { None };
             if uniques && area == view.rect {
                 *handle.state::<App>().screen.lock().unwrap() = Some(shot.clone());
             }
@@ -675,14 +674,11 @@ fn watch_rewards(handle: AppHandle) {
             if panel != Some(place) || last != shot.bgra {
                 let rows = rewards::read(shot);
                 if !rows.is_empty() {
-                    // Seçilecek ödül, Expedition haritası okunmuyorken de önerilir.
                     let screen = view.as_ref().map_or(place, |v| v.rect);
                     let slots = league::capture(runes::panel_area(place, screen)).map(|s| runes::gold_slots(&s, screen.h as f32 / 1440.0)).unwrap_or_default();
                     if panel.is_none() {
                         gold.clear();
                         stone = runes::Stone::default();
-                        *handle.state::<App>().stone.lock().unwrap() = None;
-                        opened = captured;
                     }
                     // Panel açılırken çerçevelerin hepsi görünmeyebilir; en çok bulunan geçerlidir.
                     if slots.len() > gold.len() {
@@ -741,11 +737,7 @@ fn watch_rewards(handle: AppHandle) {
             }
         }
         if view.is_none() || misses >= MISSES || panel.is_none() {
-            if panel.take().is_some() {
-                if let Some(stone) = handle.state::<App>().stone.lock().unwrap().as_mut() {
-                    stone.closed = Some(std::time::Instant::now());
-                }
-            }
+            panel = None;
             last.clear();
             misses = 0;
             if shown.take().is_some() {
@@ -764,9 +756,6 @@ fn watch_rewards(handle: AppHandle) {
         }
         if !gold.is_empty() {
             stone.add(rewards::choices(&found, &prices.lock().unwrap(), &gold, now));
-            if surveying && !stone.choices.is_empty() {
-                *handle.state::<App>().stone.lock().unwrap() = Some(runes::Inspected { since: opened, closed: None, stone: stone.clone() });
-            }
         }
         if !enabled {
             if shown.take().is_some() {
@@ -775,7 +764,7 @@ fn watch_rewards(handle: AppHandle) {
             continue;
         }
         let Some(mut rows) = prices.lock().unwrap().price(&found, now) else { continue };
-        let pick = stone.alone().and_then(|c| rewards::row_of(&found, &c.name, c.amount));
+        let pick = stone.best().and_then(|c| rewards::row_of(&found, &c.name, c.amount));
         rows.iter_mut().for_each(|r| r.pick = Some(r.y) == pick);
         if shown.as_ref().is_some_and(|(p, r)| *p == at && *r == rows) {
             continue;
@@ -800,19 +789,6 @@ fn with_alt(key: &str) -> Option<Shortcut> {
 }
 
 fn on_shortcut(handle: &AppHandle, shortcut: &Shortcut) {
-    let route = {
-        let app = handle.state::<App>();
-        let s = app.settings.lock().unwrap();
-        let is = |key: &str| Shortcut::from_str(key).ok() == Some(*shortcut);
-        let used = [&s.price_hotkey, &s.translate_hotkey, &s.app_hotkey].iter().any(|key| is(key));
-        let keys = [(&s.survey_hotkey, expedition::Action::Read), (&s.finish_hotkey, expedition::Action::Finish)];
-        let found = keys.into_iter().find(|(key, _)| !used && is(key)).map(|(_, action)| action);
-        found
-    };
-    if let Some(action) = route {
-        let _ = handle.state::<App>().expedition.send(action);
-        return;
-    }
     let (price, translate, alt, open) = {
         let app = handle.state::<App>();
         let s = app.settings.lock().unwrap();
@@ -859,8 +835,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_settings,
             save_settings,
-            survey,
-            finish_survey, survey_status, get_leagues,
+            get_leagues,
             trade_search,
             trade_exchange,
             trade_fetch,
@@ -895,12 +870,7 @@ pub fn run() {
             let settings_path = app.path().app_config_dir()?.join("settings.json");
             let settings = Settings::load(&settings_path);
             let turkish = settings.language != "en";
-            let (send, actions) = std::sync::mpsc::channel();
             app.manage(App {
-                expedition: send,
-                surveying: AtomicBool::new(false),
-                survey_status: Mutex::default(),
-                stone: Mutex::default(),
                 screen: Mutex::default(),
                 settings: Mutex::new(settings),
                 settings_path,
@@ -950,8 +920,6 @@ pub fn run() {
             std::thread::spawn(move || watch_rewards(handle));
             let handle = app.handle().clone();
             std::thread::spawn(move || uniques::watch(handle));
-            let handle = app.handle().clone();
-            std::thread::spawn(move || expedition::watch(handle, actions));
             let handle = app.handle().clone();
             std::thread::spawn(move || watch_build(handle));
             Ok(())

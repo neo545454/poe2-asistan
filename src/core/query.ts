@@ -1,4 +1,3 @@
-import type { Key } from "../i18n";
 import { tradeIds } from "./data";
 import { type Item, type Mod, isArmour, isWeapon } from "./parser";
 
@@ -12,8 +11,6 @@ export interface Filter {
   on: boolean;
   /** Kullanıcının listeden eklediği özellik; item'da olmayabilir. */
   added?: true;
-  /** Neden arandığı (çeviri anahtarı); rehberin önerilerinde yazar. */
-  hint?: Key;
   /** Eklenen özelliğin Türkçesi (# yer tutucularıyla) */
   turkish?: string;
   value?: number;
@@ -311,7 +308,7 @@ type Query = ReturnType<typeof buildQuery>;
 export function weight({ query }: Query): number {
   const groups = Object.values(query.filters);
   const stats = query.stats as Array<{ type: string; filters: unknown[] }>;
-  return 25 + (query.name ? 5 : 0)
+  return 25 + (query.name ? 5 : 0) + (query.type ? 5 : 0)
     + groups.reduce((sum, g) => sum + 5 + 5 * Object.keys(g.filters).length, 0)
     + stats.reduce((sum, s) => sum + (s.type === "count" ? 10 : 0) + 5 * s.filters.length, 0);
 }

@@ -1,5 +1,5 @@
 {
   "identifier": "default",
-  "windows": ["main", "popup", "rewards", "route", "uniques"],
+  "windows": ["main", "popup", "rewards", "uniques"],
   "permissions": ["core:default", "core:window:allow-start-dragging"]
 }

@@ -1,6 +1,6 @@
 import { type GameData, type Matcher, type Stat, isArmour, isItemText, isWeapon } from "./data";
 
-import { plain } from "./turkish";
+import { plain, visible } from "./turkish";
 
 export interface Mod {
   text: string;
@@ -50,6 +50,7 @@ const average = (text: string) => {
 };
 
 export function parseItem(text: string, data: GameData): Item | undefined {
+  text = visible(text);
   if (!isItemText(text)) return;
   const sections = text.replace(/\r/g, "").trim().split(/\n-{8}\n?/)
     .map((s) => s.split("\n").map((l) => l.trim()).filter(Boolean)).filter((s) => s.length);

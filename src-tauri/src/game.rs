@@ -51,9 +51,13 @@ fn foreground_game() -> Option<HWND> {
     is_game(hwnd).then_some(hwnd)
 }
 
-/// Son çağrıdan beri oyunun üstüne tıklandı mı? Yalnızca farenin sol tuşuna bakılır.
+/// Son çağrıdan beri oyunun üstüne yeni bir tıklama oldu mu? Yalnızca farenin sol tuşuna bakılır.
+/// Saldırırken basılı tutulan tuş tıklama sayılmaz; yoksa açılan pencere hemen kapanırdı.
 pub fn clicked() -> bool {
-    let pressed = unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) } != 0;
+    static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let state = unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) };
+    let held = HELD.swap(state < 0, std::sync::atomic::Ordering::SeqCst);
+    let pressed = state != 0 && !held;
     let mut cursor = POINT::default();
     pressed && unsafe { GetCursorPos(&mut cursor).is_ok() && is_game(GetAncestor(WindowFromPoint(cursor), GA_ROOT)) }
 }
@@ -68,6 +72,13 @@ pub fn focus_under_cursor() {
         }
         let hwnd = GetAncestor(WindowFromPoint(cursor), GA_ROOT);
         if is_game(hwnd) && SetForegroundWindow(hwnd).as_bool() {
+            // Oyun takılıyorsa öne geçmesi gecikir.
+            for _ in 0..50 {
+                if is_foreground() {
+                    break;
+                }
+                sleep(Duration::from_millis(10));
+            }
             sleep(Duration::from_millis(80));
         }
     }
@@ -190,6 +201,11 @@ fn is_item(text: &str) -> bool {
     text.starts_with("Item Class: ") || text.starts_with("Rarity: ") || text.lines().any(|line| line.trim() == "--------")
 }
 
+/// Oyun bazı özelliklerin arasına görünmez karakterler koyuyor ("Quantity of \u{200B}Expedition Logbooks"); satır onlarla tanınmaz.
+fn visible(text: &str) -> String {
+    text.replace(['\u{200B}', '\u{200C}', '\u{200D}', '\u{2060}', '\u{FEFF}', '\u{00AD}'], "")
+}
+
 fn wait_for_copy(before: u32, limit: Duration) -> Option<String> {
     let start = Instant::now();
     while start.elapsed() < limit {
@@ -200,7 +216,7 @@ fn wait_for_copy(before: u32, limit: Duration) -> Option<String> {
                 if let Ok(text) = arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
                     // Pano başka bir programın veya eski bir kopyanın metniyle de değişebilir; oyununki beklenir.
                     if is_item(&text) {
-                        return Some(text);
+                        return Some(visible(&text));
                     }
                 }
                 sleep(Duration::from_millis(10));
@@ -211,19 +227,21 @@ fn wait_for_copy(before: u32, limit: Duration) -> Option<String> {
 }
 
 /// Farenin altındaki item'ın metnini oyuna kopyalatır ve eski pano metnini geri koyar.
-/// `first` ve `second`: ayrıntılı ve düz kopyalama tuşlarından sonra beklenecek süre (ms).
-pub fn copy_hovered(first: u64, second: u64) -> Option<String> {
+/// `waits`: her denemeden sonra beklenecek süre (ms). Denemeler sırayla ayrıntılı ve düz kopyalama tuşlarını gönderir.
+pub fn copy_hovered(waits: &[u64]) -> Option<String> {
     let old = arboard::Clipboard::new().and_then(|mut c| c.get_text()).ok();
     // Panoda önceden duran item yeni kopyalanmış sanılmasın.
     if old.is_some() {
         let _ = arboard::Clipboard::new().and_then(|mut c| c.clear());
     }
     let before = unsafe { GetClipboardSequenceNumber() };
-    press(&[VK_CONTROL, VK_MENU, VK_C]);
-    let mut text = wait_for_copy(before, Duration::from_millis(first));
-    if text.is_none() && is_foreground() {
-        press(&[VK_CONTROL, VK_C]);
-        text = wait_for_copy(before, Duration::from_millis(second));
+    let mut text = None;
+    for (n, &wait) in waits.iter().enumerate() {
+        if text.is_some() || !is_foreground() {
+            break;
+        }
+        press(if n % 2 == 0 { &[VK_CONTROL, VK_MENU, VK_C] } else { &[VK_CONTROL, VK_C] });
+        text = wait_for_copy(before, Duration::from_millis(wait));
     }
     if let Some(old) = old {
         let _ = arboard::Clipboard::new().and_then(|mut c| c.set_text(old));
@@ -250,6 +268,7 @@ mod tests {
         assert!(is_item("Baska dilde baslik\r\n--------\r\nozellik"));
         assert!(!is_item("bu metin bir item değil"));
         assert!(!is_item(""));
+        assert_eq!(visible("Quantity of \u{200B}Expedition Logbooks"), "Quantity of Expedition Logbooks");
     }
 
     #[test]

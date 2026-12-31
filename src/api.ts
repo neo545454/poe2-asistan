@@ -18,9 +18,6 @@ export interface Settings {
   /** Ekranda görünen değerli unique'ler işaretlensin mi ve en az kaç exalted ederse? */
   unique_prices: boolean;
   unique_least: number;
-  /** Expedition rotasının tuşları */
-  survey_hotkey: string;
-  finish_hotkey: string;
 }
 export interface PopupContent { mode: "price" | "translate"; text: string | null; screens: ScreenLine[][]; cursor: [x: number, y: number] }
 /** `amount` okunamadıysa null olur ve değer tek tanesinindir. Fiyat bilinmiyorsa `exalted` null olur; `pending`: skill fiyatının arama sırası, 0 şu an aranıyor. */
@@ -29,15 +26,6 @@ export interface RewardPrices { rows: RewardRow[]; font: number; left: boolean }
 /** Ekrandaki değerli unique. `more`: başka hâli daha pahalı; `choices`: tanımlanmamış item kaç unique'ten biri olabilir (belliyse 1), o zaman fiyat en pahalısınındır */
 export interface UniqueMark { x: number; y: number; w: number; h: number; ground: boolean; name: string; divine: number; exalted: number; more: boolean; thin: boolean; choices: number }
 export interface UniqueMarks { marks: UniqueMark[]; font: number }
-/** Seçilen Expedition taşları; yerlere "route-move" ile gelen kayma eklenince ekran pikseli çıkar. */
-export interface RouteDrawing {
-  scale: number;
-  /** `order`: patlatma sırası, 1'den, seçim bitmediyse boş; `pick`: seçilecek ödül ve sonraki taşlara geçireceği rün */
-  marks: Array<{ x: number; y: number; order: number | null; pick: [reward: string, rune: string | null] | null }>;
-  note: { id: number; key: string; vars: Record<string, string | number> | null } | null;
-}
-/** Expedition sekmesindeki durum. `stones`: paneli açılan taşlar; `route`: sıralananlar, sıra yoksa 0 */
-export interface SurveyStatus { active: boolean; visible: boolean; stones: number; route: number }
 export type TradeError =
   | { kind: "rate_limit"; seconds: number }
   | { kind: "network" | "site"; message: string };
@@ -54,9 +42,6 @@ export interface Listing {
   };
   item: {
     name?: string; typeLine?: string; ilvl?: number;
-    properties?: Array<{ name: string; values: Array<[string, number]> }>;
-    implicitMods?: Array<string | { description: string }>;
-    explicitMods?: Array<string | { description: string }>;
   };
 }
 export interface ExchangeResult {
@@ -155,9 +140,6 @@ export interface BuildError { code: string; message?: string }
 export const api = {
   settings: () => invoke<Settings>("get_settings"),
   save: (settings: Settings) => invoke<void>("save_settings", { settings }),
-  survey: (start: boolean) => invoke<void>("survey", { start }),
-  finishSurvey: () => invoke<void>("finish_survey"),
-  surveyStatus: () => invoke<SurveyStatus>("survey_status"),
   leagues: () => invoke<{ result: Array<{ id: string; realm: string }> }>("get_leagues"),
   search: (league: string, body: unknown) => invoke<SearchResult>("trade_search", { league, body }),
   exchange: (league: string, body: unknown) => invoke<ExchangeResult>("trade_exchange", { league, body }),

@@ -22,10 +22,6 @@ pub struct Settings {
     /// Ekranda görünen değerli unique'ler işaretlensin mi ve en az kaç exalted ederse?
     pub unique_prices: bool,
     pub unique_least: u32,
-    /// Expedition haritasını okumaya başlama tuşu; oyun öndeyken hep çalışır.
-    pub survey_hotkey: String,
-    /// Taş seçimini bitirip sıralatma tuşu; yalnızca harita okunurken çalışır.
-    pub finish_hotkey: String,
 }
 
 /// Ekrandan lig okunana kadar kullanılan lig.
@@ -46,8 +42,6 @@ impl Default for Settings {
             reward_prices: true,
             unique_prices: true,
             unique_least: 50,
-            survey_hotkey: "F5".into(),
-            finish_hotkey: "F6".into(),
         }
     }
 }

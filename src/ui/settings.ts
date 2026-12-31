@@ -4,8 +4,8 @@ import { h } from "./dom";
 import { type HotkeyName, hotkeyButton } from "./hotkey";
 import { LANGUAGES } from "./language";
 
-/** Ayar satırları; Ayarlar ve Expedition sekmeleri kullanır. */
-export function settingFields(settings: Settings) {
+/** Ayar satırları. */
+function settingFields(settings: Settings) {
   const status = h("p", { className: "message", role: "status" });
   const save = async (change: Partial<Settings>) => {
     try {
@@ -40,7 +40,6 @@ export function settingFields(settings: Settings) {
     return node;
   };
 
-  /** Sürgü; oynatırken kaydeder ki çizili rota hemen yenilensin. */
   return { status, save, select, field, hotkey, number };
 }
 
@@ -88,6 +87,7 @@ export function showSettings(root: HTMLElement, settings: Settings) {
     status,
     h("p", { className: "note" }, t("leagueHint", { l: settings.league, p: settings.price_hotkey, t: settings.translate_hotkey })),
     h("p", { className: "note" }, t("rewardHint")),
+    h("p", { className: "note" }, t("pickHint")),
     h("p", { className: "note" }, t("uniqueHint")),
     h("p", { className: "note" }, t("risk")));
 }
