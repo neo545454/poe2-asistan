@@ -18,8 +18,8 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-const API: &str = "https://poe.ninja/poe2/api/economy/exchange/current/overview";
-const TYPES: [&str; 13] = [
+pub const API: &str = "https://poe.ninja/poe2/api/economy/exchange/current/overview";
+pub const TYPES: [&str; 13] = [
     "Runes", "Currency", "Expedition", "Verisium", "UncutGems", "Essences", "Fragments", "Breach", "Delirium", "Ritual", "Abyss", "SoulCores", "Idols",
 ];
 /// Fiyatların yenilenme aralığı ve başarısız denemeden sonraki bekleme (saniye).
@@ -45,7 +45,7 @@ static GEMS: LazyLock<Vec<String>> = LazyLock::new(|| {
 });
 
 /// Bundan az divine'lık işlem gören item'ın fiyatı kesin sayılmaz.
-const THIN: f64 = 1.0;
+pub const THIN: f64 = 1.0;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Price {

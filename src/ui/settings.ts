@@ -80,6 +80,7 @@ export function showSettings(root: HTMLElement, settings: Settings) {
       field(t("rewardPrices"), select(settings.reward_prices ? "on" : "off", [["on", t("on")], ["off", t("off")]], (v) => save({ reward_prices: v === "on" }))),
       field(t("uniquePrices"), select(settings.unique_prices ? "on" : "off", [["on", t("on")], ["off", t("off")]], (v) => save({ unique_prices: v === "on" }))),
       field(t("uniqueLeast"), number("unique_least", 1, 100000), new Text(" ex")),
+      field(t("coinPrices"), select(settings.coin_prices ? "on" : "off", [["on", t("on")], ["off", t("off")]], (v) => save({ coin_prices: v === "on" }))),
       field(t("range"), number("range_percent", 0, 90), new Text(" %")),
       field(t("listing"), select(settings.listing_status,
         ["securable", "available", "online", "any"].map((v) => [v, t(`l_${v}` as Key)]), (v) => save({ listing_status: v }))),

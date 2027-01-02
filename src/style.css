@@ -14,6 +14,7 @@ body { margin: 0; background: var(--bg); color: var(--text); }
 .unique-mark { position: absolute; }
 .unique-mark span { position: absolute; left: 0; top: 0; padding: 0 .3em; background: #000b; border-radius: 3px; color: #5cf2ff; font-weight: 700; line-height: 1.25; white-space: nowrap; }
 .unique-mark.ground span { left: calc(100% + 4px); top: 50%; transform: translateY(-50%); }
+.unique-mark.coin span { left: auto; top: auto; right: 1px; bottom: 1px; padding: 0 2px; font-size: .6em; line-height: 1.1; color: #fff; }
 .unique-mark.maybe span { font-weight: 600; }
 .reward.unknown { color: var(--dim); font-weight: 400; }
 #app { height: 100vh; display: flex; flex-direction: column; }

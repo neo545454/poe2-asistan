@@ -141,6 +141,11 @@ function addProps(search: Search, item: Item, percent: number) {
   }
   add("mapTier", "map_filters.map_tier", p.mapTier, true, false, true);
   add("itemLevel", "type_filters.ilvl", p.itemLevel, item.rarity === "Normal" && !!search.rarity, false, true);
+  // Düşük seviyede takılabilen item daha pahalıdır; en çok bu seviyeyi isteyenler benzer sayılır.
+  if (p.requiredLevel) {
+    const value = p.requiredLevel;
+    search.filters.push({ key: "req_filters.lvl", label: "requiredLevel", kind: "prop", path: "req_filters.lvl", on: false, value, max: value });
+  }
 }
 
 /** Takı ve zırhta tek tek dirençler yerine toplam arandığında çok daha fazla benzer ilan bulunur. */

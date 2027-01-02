@@ -649,7 +649,7 @@ describe("önerilen özelliği pazarda arama", () => {
     // Sitenin bildirdiği değerler: 95 geçti, bütün özellikler (110) geçmedi.
     const all = (name: string) => { const s = search(name); s.filters.forEach((f) => (f.on = true)); return s; };
     expect(weight(buildQuery(search("MagicItem"), "securable"))).toBe(60);
-    expect(weight(buildQuery(all("RareItem"), "securable"))).toBe(110);
+    expect(weight(buildQuery(all("RareItem"), "securable"))).toBe(120);
     for (const name of Object.keys(texts).filter((n) => parseItem(texts[n], data))) {
       const { search: light, dropped } = fitSearch(all(name));
       expect(weight(lightQuery(light, "securable")), name).toBeLessThanOrEqual(100);
@@ -658,7 +658,13 @@ describe("önerilen özelliği pazarda arama", () => {
     // Sığan aramaya dokunulmaz.
     expect(fitSearch(search("RareItem")).dropped).toEqual([]);
     // Satıcı birleştirmesi bırakılınca sığıyor, özellik kapanmıyor.
-    expect(fitSearch(all("RareItem")).dropped).toEqual([]);
+    const fits = all("RareItem");
+    fits.filters.find((f) => f.label === "requiredLevel")!.on = false;
+    expect(fitSearch(fits).dropped).toEqual([]);
+    // Gereken seviye de seçilince sığmaz; önce item seviyesi bırakılır, seçilen gereken seviye kalır.
+    const left = fitSearch(all("RareItem")).dropped;
+    expect(left[0].label).toBe("itemLevel");
+    expect(left.some((f) => f.label === "requiredLevel")).toBe(false);
     // Kullanıcının eklediği özellik kalır.
     const mine = all("ItemAllTheModifierTypes");
     mine.filters.at(-1)!.added = true;
@@ -856,7 +862,7 @@ test("İngilizce olmayan item metni ayırt edilir", () => {
 });
 
 test("unique işaretinin yazısı", () => {
-  const mark = { x: 0, y: 0, w: 1, h: 1, ground: false, name: "Headhunter", divine: 296.9, exalted: 112000, more: false, thin: false, choices: 1 };
+  const mark = { x: 0, y: 0, w: 1, h: 1, ground: false, coin: false, name: "Headhunter", divine: 296.9, exalted: 112000, more: false, thin: false, choices: 1 };
   expect(uniqueText(mark, "tr")).toBe("297 div");
   expect(uniqueText({ ...mark, ground: true }, "tr")).toBe("297 div · Headhunter");
   expect(uniqueText({ ...mark, more: true, thin: true, divine: 13 }, "tr")).toBe("~13 div+");
@@ -866,4 +872,15 @@ test("unique işaretinin yazısı", () => {
 test("harita özellikleri listeden yalnızca haritalara eklenebilir", () => {
   expect(findStats(statChoices(data), "canavar etkinliği", "Map")[0].filter.path).toBe("map_filters.map_magic_monsters");
   expect(findStats(statChoices(data), "canavar etkinliği", "Ring").some((c) => c.filter.path)).toBe(false);
+});
+
+test("gereken seviye Ctrl+D aramasında seçilebilir", () => {
+  const s = search("WandRareItem");
+  const level = s.filters.find((f) => f.label === "requiredLevel")!;
+  expect(level).toMatchObject({ on: false, value: 90, max: 90 });
+  expect(buildQuery(s, "any").query.filters).not.toHaveProperty("req_filters");
+  level.on = true;
+  level.min = 60;
+  expect(buildQuery(s, "any").query.filters.req_filters).toEqual({ filters: { lvl: { min: 60, max: 90 } } });
+  expect(search("RareWithImplicit").filters.find((f) => f.label === "requiredLevel")?.value).toBe(45);
 });

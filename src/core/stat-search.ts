@@ -15,7 +15,7 @@ export interface Choice {
 const PROPS: Array<[Key, path: string]> = [
   ["dps", "equipment_filters.dps"], ["pdps", "equipment_filters.pdps"], ["edps", "equipment_filters.edps"], ["aps", "equipment_filters.aps"], ["crit", "equipment_filters.crit"],
   ["armour", "equipment_filters.ar"], ["evasion", "equipment_filters.ev"], ["energyShield", "equipment_filters.es"], ["ward", "equipment_filters.ward"], ["block", "equipment_filters.block"],
-  ["spirit", "equipment_filters.spirit"], ["sockets", "equipment_filters.rune_sockets"], ["quality", "type_filters.quality"], ["itemLevel", "type_filters.ilvl"],
+  ["spirit", "equipment_filters.spirit"], ["sockets", "equipment_filters.rune_sockets"], ["quality", "type_filters.quality"], ["itemLevel", "type_filters.ilvl"], ["requiredLevel", "req_filters.lvl"],
   ["mapTier", "map_filters.map_tier"], ["mapEffectiveness", "map_filters.map_magic_monsters"], ["mapMonsterRarity", "map_filters.map_rare_monsters"], ["mapItemRarity", "map_filters.map_iir"],
   ["mapPackSize", "map_filters.map_packsize"], ["mapRevives", "map_filters.map_revives"], ["mapDrop", "map_filters.map_bonus"],
 ];
@@ -87,7 +87,7 @@ export function toFilter(choice: Choice, data: GameData, item: Omit<MatchContext
 /** Item'ın kendi değerleri yalnızca o değeri olabilen türlerde aranır: kolyede "Spirit" değeri yoktur, "+# to Spirit" özelliği vardır. */
 function fits(choice: Choice, category = ""): boolean {
   const path = choice.filter.path?.split(".")[1];
-  if (!path || path === "quality" || path === "ilvl") return true;
+  if (!path || path === "quality" || path === "ilvl" || path === "lvl") return true;
   if (path.startsWith("map_")) return category === "Map";
   if (path === "spirit") return category === "Sceptre";
   if (path === "rune_sockets") return isWeapon(category) || isArmour(category);

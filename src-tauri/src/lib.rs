@@ -1,4 +1,5 @@
 mod build;
+mod coins;
 mod engine;
 mod game;
 mod icons;
@@ -648,7 +649,7 @@ fn watch_rewards(handle: AppHandle) {
         let (enabled, uniques, league) = {
             let app = handle.state::<App>();
             let settings = app.settings.lock().unwrap();
-            (settings.reward_prices, settings.unique_prices, settings.league.clone())
+            (settings.reward_prices, settings.unique_prices || settings.coin_prices, settings.league.clone())
         };
         names::watch_language(&config, &mut language);
         let view = if enabled || uniques { game::view() } else { None };

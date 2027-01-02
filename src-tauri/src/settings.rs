@@ -22,6 +22,8 @@ pub struct Settings {
     /// Ekranda görünen değerli unique'ler işaretlensin mi ve en az kaç exalted ederse?
     pub unique_prices: bool,
     pub unique_least: u32,
+    /// Para birimi, rün, essence gibi item'ların karesine fiyatı yazılsın mı?
+    pub coin_prices: bool,
 }
 
 /// Ekrandan lig okunana kadar kullanılan lig.
@@ -42,6 +44,7 @@ impl Default for Settings {
             reward_prices: true,
             unique_prices: true,
             unique_least: 50,
+            coin_prices: true,
         }
     }
 }

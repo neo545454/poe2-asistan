@@ -18,13 +18,15 @@ export interface Settings {
   /** Ekranda görünen değerli unique'ler işaretlensin mi ve en az kaç exalted ederse? */
   unique_prices: boolean;
   unique_least: number;
+  /** Para birimi, rün gibi item'ların karesine fiyatı yazılsın mı? */
+  coin_prices: boolean;
 }
 export interface PopupContent { mode: "price" | "translate"; text: string | null; screens: ScreenLine[][]; cursor: [x: number, y: number] }
 /** `amount` okunamadıysa null olur ve değer tek tanesinindir. Fiyat bilinmiyorsa `exalted` null olur; `pending`: skill fiyatının arama sırası, 0 şu an aranıyor. */
 export interface RewardRow { y: number; amount: number | null; exalted: number | null; divine: number | null; thin: boolean; pending: number | null; pick: boolean }
 export interface RewardPrices { rows: RewardRow[]; font: number; left: boolean }
 /** Ekrandaki değerli unique. `more`: başka hâli daha pahalı; `choices`: tanımlanmamış item kaç unique'ten biri olabilir (belliyse 1), o zaman fiyat en pahalısınındır */
-export interface UniqueMark { x: number; y: number; w: number; h: number; ground: boolean; name: string; divine: number; exalted: number; more: boolean; thin: boolean; choices: number }
+export interface UniqueMark { x: number; y: number; w: number; h: number; ground: boolean; coin: boolean; name: string; divine: number; exalted: number; more: boolean; thin: boolean; choices: number }
 export interface UniqueMarks { marks: UniqueMark[]; font: number }
 export type TradeError =
   | { kind: "rate_limit"; seconds: number }

@@ -15,7 +15,7 @@ export function showUniques(root: HTMLElement, { marks, font }: UniqueMarks, lan
   const css = (pixels: number) => `${pixels / devicePixelRatio}px`;
   root.style.fontSize = css(font);
   root.replaceChildren(...marks.map((mark) => {
-    const node = h("div", { className: `unique-mark ${mark.ground ? "ground" : ""} ${mark.choices > 1 ? "maybe" : ""}` }, h("span", {}, uniqueText(mark, language)));
+    const node = h("div", { className: `unique-mark ${mark.ground ? "ground" : ""} ${mark.coin ? "coin" : ""} ${mark.choices > 1 ? "maybe" : ""}` }, h("span", {}, uniqueText(mark, language)));
     Object.assign(node.style, { left: css(mark.x), top: css(mark.y), width: css(mark.w), height: css(mark.h) });
     return node;
   }));

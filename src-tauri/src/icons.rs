@@ -2,6 +2,7 @@
 //! Ekranın yalnızca yeni durulan yerlerine bakılır; oynayan yerler (dövüş) ve daha önce bakılmış yerler atlanır.
 
 use crate::{game::Rect, league::Shot};
+use std::collections::HashMap;
 
 /// Bir envanter karesinin oyun yüksekliğine oranı (1440'ta 70 piksel).
 const CELL: f32 = 70.2 / 1440.0;
@@ -21,6 +22,19 @@ const QUICK: usize = 120;
 const LIKELY: f32 = 0.72;
 /// Bir bakışta kesin karşılaştırılacak en çok yer.
 const MOST: usize = 120;
+/// Küçük ve çok çeşitli simgelerde (para birimi) yer başına denenecek simge, bakışta denenecek yer ve kaba puan.
+const EACH: usize = 6;
+const PLACES: usize = 3000;
+const CLOSE: f32 = 0.64;
+/// Komşu karelerden bir bakışta en çok bu kadarına bakılır.
+const CELLS: usize = 200;
+/// Çeşidi çok olduğu için rastgele benzeyen de çıkar; kesin sayılma puanı daha yüksektir.
+const CERTAIN: f32 = 0.9;
+const DOUBT: f32 = 0.005;
+/// Böyle bir yerde en az bu kadar benzeyen bir simge yoksa vazgeçilir.
+const HOPEFUL: f32 = 0.82;
+/// poe.ninja simgelerinde bir karenin pikseli.
+const COIN: f32 = 106.0;
 
 pub struct Icon {
     /// Kaç kare kapladığı.
@@ -28,6 +42,8 @@ pub struct Icon {
     pub h: usize,
     /// Kabaca aramanın noktaları; değerlerin ortalaması 0, boyu 1.
     coarse: Vec<(usize, usize, f32)>,
+    /// Aynı noktaların renkleri.
+    hue: Points,
     /// Saydam olmayan noktalar; her rengin ortalaması 0, tamamının boyu 1.
     fine: Points,
     /// `fine`dan seyrek seçilmiş noktalar.
@@ -106,11 +122,17 @@ impl Icon {
         data.truncate(info.buffer_size());
         // Ekran görüntüsündeki gibi mavi başa gelir.
         data.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
-        Self::new(&data, info.width as usize, info.height as usize)
+        Self::new(&data, info.width as usize, info.height as usize, SOURCE, false)
     }
 
-    fn new(bgra: &[u8], width: usize, height: usize) -> Option<Self> {
-        let cells = |length: usize| (length as f32 / SOURCE).round() as usize;
+    /// Para birimi simgesi. Oyunun sayıyı ve Roma rakamını yazdığı köşeler karşılaştırılmaz.
+    pub fn coin(file: &[u8]) -> Option<Self> {
+        let (data, width, height) = webp(file)?;
+        Self::new(&data, width, height, COIN, true)
+    }
+
+    fn new(bgra: &[u8], width: usize, height: usize, source: f32, corners: bool) -> Option<Self> {
+        let cells = |length: usize| ((length as f32 / source).round() as usize).max(1);
         let (w, h) = (cells(width), cells(height));
         if !(1..=4).contains(&w) || !(1..=5).contains(&h) {
             return None;
@@ -119,7 +141,11 @@ impl Icon {
         let points = |cell: usize, solid: f32| {
             let (ow, oh) = (w * cell, h * cell);
             let all = shrink(bgra, (width, height), [0.0, 0.0, width as f32, height as f32], (ow, oh), true);
-            all.into_iter().enumerate().filter(|(_, p)| p[3] > solid).map(|(i, p)| (i % ow, i / ow, p)).collect::<Vec<_>>()
+            let free = |x: usize, y: usize| {
+                let (x, y, right, bottom) = (x as f32 / cell as f32, y as f32 / cell as f32, w as f32, h as f32);
+                !corners || !(x < 0.46 && y < 0.36 || x > right - 0.38 && y > bottom - 0.36)
+            };
+            all.into_iter().enumerate().map(|(i, p)| (i % ow, i / ow, p)).filter(|(x, y, p)| p[3] > solid && free(*x, *y)).collect::<Vec<_>>()
         };
         let solid = points(COARSE, 0.6);
         if solid.len() < 6 {
@@ -128,6 +154,8 @@ impl Icon {
         // Noktalar simgenin her yanından gelsin.
         let count = solid.len().min(POINTS);
         let mut coarse: Vec<_> = (0..count).map(|i| &solid[i * solid.len() / count]).map(|(x, y, p)| (*x, *y, light(p))).collect();
+        let mut hue: Points = (0..count).map(|i| &solid[i * solid.len() / count]).map(|(x, y, p)| (*x, *y, [p[0], p[1], p[2]])).collect();
+        normalize(&mut hue);
         let mean = coarse.iter().map(|p| p.2).sum::<f32>() / count as f32;
         coarse.iter_mut().for_each(|p| p.2 -= mean);
         let size = coarse.iter().map(|p| p.2 * p.2).sum::<f32>().sqrt();
@@ -137,7 +165,7 @@ impl Icon {
         let count = fine.len().min(QUICK);
         let mut quick: Points = (0..count).map(|i| fine[i * fine.len() / count]).collect();
         let size = normalize(&mut fine).min(normalize(&mut quick));
-        (size > 1.0 && fine.len() > 60).then_some(Self { w, h, coarse, fine, quick })
+        (size > 1.0 && fine.len() > 60).then_some(Self { w, h, coarse, hue, fine, quick })
     }
 
     /// İki simgenin çizimi aynı mı (Runemastered hâli gibi)?
@@ -149,6 +177,19 @@ impl Icon {
         other.fine.iter().for_each(|(x, y, c)| colors[y * self.w * FINE + x] = *c);
         self.fine.iter().map(|(x, y, c)| (0..3).map(|i| c[i] * colors[y * self.w * FINE + x][i]).sum::<f32>()).sum::<f32>() > 0.97
     }
+}
+
+/// webp dosyasının pikselleri (mavi başta) ve boyu.
+pub fn webp(file: &[u8]) -> Option<(Vec<u8>, usize, usize)> {
+    let mut decoder = image_webp::WebPDecoder::new(std::io::Cursor::new(file)).ok()?;
+    let (width, height) = decoder.dimensions();
+    if !decoder.has_alpha() || width.max(height) > 1024 {
+        return None;
+    }
+    let mut data = vec![0; decoder.output_buffer_size()?];
+    decoder.read_image(&mut data).ok()?;
+    data.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
+    Some((data, width as usize, height as usize))
 }
 
 /// Ekranın bir yerinin `FINE` ölçeğinde, her yandan `PAD` taşan hâli.
@@ -210,8 +251,17 @@ impl Finder {
         &self.seen
     }
 
+    /// Çok çeşitli küçük simgeler: hepsi aranır, her yerde yalnızca en çok benzeyenler denenir.
+    pub fn scan_all(&mut self, shot: &Shot, icons: &[Icon]) -> &[Seen] {
+        self.look(shot, icons, &vec![true; icons.len()], true)
+    }
+
     /// `wanted`: aranan simgeler; ötekiler yalnızca karışmasın diye karşılaştırılır.
     pub fn scan(&mut self, shot: &Shot, icons: &[Icon], wanted: &[bool]) -> &[Seen] {
+        self.look(shot, icons, wanted, false)
+    }
+
+    fn look(&mut self, shot: &Shot, icons: &[Icon], wanted: &[bool], dense: bool) -> &[Seen] {
         let cell = shot.h as f32 * CELL;
         let step = cell / COARSE as f32;
         let size = ((shot.w as f32 / step) as usize, (shot.h as f32 / step) as usize);
@@ -247,13 +297,17 @@ impl Finder {
             .collect();
         self.seen = kept;
 
-        let mut maybe: Vec<(f32, usize, usize, usize)> = Vec::new();
+        let mut maybe: Vec<(f32, usize, f32, f32)> = Vec::new();
         let mut shapes: Vec<(usize, usize)> = icons.iter().zip(wanted).filter(|(_, w)| **w).map(|(i, _)| (i.w, i.h)).collect();
         shapes.sort_unstable();
         shapes.dedup();
         for shape in shapes {
             let places = self.fresh(shape, blocks);
             if places.is_empty() {
+                continue;
+            }
+            if dense {
+                maybe.extend(dense_places(shot, icons, shape, &places, size, cell));
                 continue;
             }
             for (at, icon) in icons.iter().enumerate().filter(|(i, icon)| wanted[*i] && (icon.w, icon.h) == shape) {
@@ -286,21 +340,53 @@ impl Finder {
                 maybe.extend(own.into_iter().filter_map(|(_, at, x, y)| {
                     let patch = Patch::new(shot, [x as f32 * step, y as f32 * step], shape, cell)?;
                     let score = patch.best(&icon.quick, (PAD, PAD), PAD).0;
-                    (score >= LIKELY).then_some((score, at, x, y))
+                    (score >= LIKELY).then_some((score, at, x as f32 * step, y as f32 * step))
                 }));
             }
         }
         maybe.sort_by(|a, b| b.0.total_cmp(&a.0));
-        maybe.truncate(MOST);
-        let mut found: Vec<Seen> = maybe.into_iter().filter_map(|(_, at, x, y)| verify(shot, icons, at, [x as f32 * step, y as f32 * step], cell)).collect();
+        maybe.truncate(if dense { PLACES } else { MOST });
+        let overlap = |a: &Rect, b: &Rect| {
+            let gap = |a: i32, aw: i32, b: i32, bw: i32| (a + aw).min(b + bw) - a.max(b);
+            let half = cell as i32 / 2;
+            gap(a.x, a.w, b.x, b.w) >= half && gap(a.y, a.h, b.y, b.h) >= half
+        };
+        let mut found: Vec<Seen> = Vec::new();
+        let mut failed: Vec<[f32; 2]> = Vec::new();
+        for (_, at, x, y) in maybe {
+            let place = [x, y];
+            // Sık dizili simgelerde, yeri dolmuş adaylara bir daha bakılmaz.
+            let area = Rect { x: place[0] as i32, y: place[1] as i32, w: (icons[at].w as f32 * cell) as i32, h: (icons[at].h as f32 * cell) as i32 };
+            if dense && failed.iter().filter(|f| (f[0] - x).abs().max((f[1] - y).abs()) < 2.0 * step).count() > 1 {
+                continue;
+            }
+            if !dense || found.iter().chain(&self.seen).all(|o| !overlap(&o.area, &area)) {
+                match if dense { closest(shot, icons, at, place, cell) } else { verify(shot, icons, at, place, cell) } {
+                    Some(new) => found.push(new),
+                    None => failed.push(place),
+                }
+            }
+        }
+        if dense {
+            // Envanterin ve stash'in kareleri bitişiktir: bulunanın yanındaki kareye tam yerinden bakılır.
+            let mut next = 0;
+            let mut tried: Vec<Rect> = Vec::new();
+            while let Some(from) = found.get(next).map(|s| s.area) {
+                next += 1;
+                for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    let area = Rect { x: from.x + (dx as f32 * cell).round() as i32, y: from.y + (dy as f32 * cell).round() as i32, w: cell as i32, h: cell as i32 };
+                    let known = found.iter().chain(&self.seen).any(|o| overlap(&o.area, &area)) || tried.iter().any(|o| overlap(o, &area));
+                    if known || from.w > area.w * 3 / 2 || from.h > area.h * 3 / 2 || tried.len() >= CELLS {
+                        continue;
+                    }
+                    tried.push(area);
+                    found.extend(in_cell(shot, icons, [area.x as f32, area.y as f32], cell));
+                }
+            }
+        }
         found.sort_by(|a, b| b.score.total_cmp(&a.score));
         for new in found {
-            let apart = |o: &Seen| {
-                let gap = |a: i32, aw: i32, b: i32, bw: i32| (a + aw).min(b + bw) - a.max(b);
-                let half = cell as i32 / 2;
-                gap(o.area.x, o.area.w, new.area.x, new.area.w) < half || gap(o.area.y, o.area.h, new.area.y, new.area.h) < half
-            };
-            if wanted[new.icon] && self.seen.iter().all(apart) {
+            if wanted[new.icon] && self.seen.iter().all(|o| !overlap(&o.area, &new.area)) {
                 self.seen.push(new);
             }
         }
@@ -322,6 +408,155 @@ impl Finder {
         }
         places
     }
+}
+
+/// Bir aday: (puan, simge, x, y); yer ekran pikselidir.
+type Maybe = (f32, usize, f32, f32);
+
+/// Bu boydaki simgelerin durabileceği yerler. Küçük simgede yarım adımlık kayma bile benzerliği yok ettiği için ekrana
+/// yarım adım kaydırılmış dört görüntüyle bakılır.
+fn dense_places(shot: &Shot, icons: &[Icon], shape: (usize, usize), places: &[(usize, usize)], size: (usize, usize), cell: f32) -> Vec<Maybe> {
+    let step = cell / COARSE as f32;
+    // Komşu yerler tek bölmede toplanır; her bölmede en umut veren simgeler, kendi yerleriyle kalır.
+    let mut best: HashMap<(usize, usize), Vec<Maybe>> = HashMap::new();
+    let parts: Vec<Vec<Maybe>> = std::thread::scope(|scope| {
+        let shifts = [(0.0, 0.0), (0.5, 0.0), (0.0, 0.5), (0.5, 0.5)];
+        let parts = shifts.map(|shift| scope.spawn(move || {
+            crate::game::lower_priority();
+            dense_part(shot, icons, shape, places, size, step, shift)
+        }));
+        parts.into_iter().filter_map(|p| p.join().ok()).collect()
+    });
+    for new in parts.into_iter().flatten() {
+        keep(best.entry(((new.2 / step / 3.0) as usize, (new.3 / step / 3.0) as usize)).or_default(), new);
+    }
+    let first = |own: &Vec<Maybe>| own.iter().map(|o| o.0).fold(0.0, f32::max);
+    let mut best: Vec<Vec<Maybe>> = best.into_values().collect();
+    best.sort_by(|a, b| first(b).total_cmp(&first(a)));
+    best.truncate(PLACES);
+    let tried = best.into_iter().filter_map(|mut own| {
+        own.sort_by(|a, b| a.2.total_cmp(&b.2).then(a.3.total_cmp(&b.3)));
+        let mut patch: Option<(f32, f32, Patch)> = None;
+        let mut top: Option<Maybe> = None;
+        for (_, at, x, y) in own {
+            if patch.as_ref().is_none_or(|p| (p.0, p.1) != (x, y)) {
+                patch = Patch::new(shot, [x, y], shape, cell).map(|p| (x, y, p));
+            }
+            let Some((_, _, patch)) = &patch else { continue };
+            let score = patch.best(&icons[at].quick, (PAD, PAD), 1).0;
+            if score >= LIKELY && top.is_none_or(|t| t.0 < score) {
+                top = Some((score, at, x, y));
+            }
+        }
+        top
+    });
+    let tried: Vec<Maybe> = tried.collect();
+    tried
+}
+
+/// Bölmenin en iyi `EACH` adayını tutar; her simge bir kez.
+fn keep(own: &mut Vec<Maybe>, new: Maybe) {
+    if let Some(old) = own.iter_mut().find(|o| o.1 == new.1) {
+        if old.0 < new.0 {
+            *old = new;
+        }
+    } else if own.len() < EACH {
+        own.push(new);
+    } else if let Some(worst) = own.iter_mut().min_by(|a, b| a.0.total_cmp(&b.0)).filter(|w| w.0 < new.0) {
+        *worst = new;
+    }
+}
+
+fn dense_part(shot: &Shot, icons: &[Icon], (w, h): (usize, usize), places: &[(usize, usize)], size: (usize, usize), step: f32, shift: (f32, f32)) -> Vec<Maybe> {
+    let (cw, ch) = (w * COARSE, h * COARSE);
+    let area = [shift.0 * step, shift.1 * step, size.0 as f32 * step, size.1 as f32 * step];
+    let colors = Patch { w: size.0, data: shrink(&shot.bgra, (shot.w as usize, shot.h as usize), area, size, false) };
+    let small: Vec<f32> = colors.data.iter().map(light).collect();
+    let points: Vec<(usize, Vec<(usize, f32)>)> =
+        icons.iter().enumerate().filter(|(_, i)| (i.w, i.h) == (w, h)).map(|(at, i)| (at, i.coarse.iter().map(|(x, y, v)| (y * size.0 + x, *v)).collect())).collect();
+    let mut best: HashMap<(usize, usize), Vec<Maybe>> = HashMap::new();
+    for &(x, y) in places {
+        let base = y * size.0 + x;
+        // Simge karenin köşelerini doldurmaz; oralarda karenin düz ve koyu zemini görünür. Biri yazıyla dolu olabilir.
+        let corners = [0, cw - 1, (ch - 1) * size.0, (ch - 1) * size.0 + cw - 1].map(|o| &colors.data[base + o]);
+        let flat = |skip: usize| {
+            let (mut low, mut high) = ([255f32; 3], [0f32; 3]);
+            for p in corners.iter().enumerate().filter(|(i, _)| *i != skip).map(|(_, p)| p) {
+                (0..3).for_each(|c| (low[c], high[c]) = (low[c].min(p[c]), high[c].max(p[c])));
+            }
+            (0..3).all(|c| high[c] - low[c] <= 14.0) && high[0].max(high[1]).max(high[2]) <= 75.0
+        };
+        // Sayı sol üste, rakam sağ alta yazılır.
+        if !flat(0) && !flat(3) {
+            continue;
+        }
+        let ground = small[base + cw - 1].min(small[base + (ch - 1) * size.0]);
+        if (0..ch).flat_map(|r| &small[base + r * size.0..][..cw]).filter(|v| **v > ground + 18.0).count() < 6 {
+            continue;
+        }
+        let own = best.entry((x / 3, y / 3)).or_default();
+        for (at, points) in &points {
+            let (mut sum, mut squares, mut dot) = (0f32, 0f32, 0f32);
+            for (offset, value) in points {
+                let v = small[base + offset];
+                sum += v;
+                squares += v * v;
+                dot += v * value;
+            }
+            let spread = squares - sum * sum / points.len() as f32;
+            if dot > 0.0 && spread > 20.0 * points.len() as f32 && dot * dot > CLOSE * CLOSE * spread {
+                let score = colors.score(&icons[*at].hue, x, y);
+                if score >= CLOSE {
+                    // Az noktalı sade simgeler rastgele her yere benzer; aynı benzerlik çok noktada daha anlamlıdır.
+                    let score = score.min(0.999).atanh() * (points.len() as f32 - 3.0).max(1.0).sqrt();
+                    keep(own, (score, *at, (x as f32 + shift.0) * step, (y as f32 + shift.1) * step));
+                }
+            }
+        }
+    }
+    best.into_values().flatten().collect()
+}
+
+/// Birbirine çok benzeyen simgeler (sıvılar, soul core'lar) arasından, en iyi oturduğu yerde en çok benzeyeni seçer.
+fn closest(shot: &Shot, icons: &[Icon], at: usize, [x, y]: [f32; 2], cell: f32) -> Option<Seen> {
+    let shape = (icons[at].w, icons[at].h);
+    let middle = |size: f32| [x + shape.0 as f32 * (cell - size) / 2.0, y + shape.1 as f32 * (cell - size) / 2.0];
+    let sizes = SCALES.map(|scale| cell * scale);
+    let tried = sizes.iter().filter_map(|size| Some((Patch::new(shot, middle(*size), shape, *size)?.best(&icons[at].fine, (PAD, PAD), 2), *size)));
+    let ((score, dx, dy), size) = tried.max_by(|a, b| a.0 .0.total_cmp(&b.0 .0))?;
+    if score < HOPEFUL {
+        return None;
+    }
+    let patch = Patch::new(shot, middle(size), shape, size)?;
+    let mut all: Vec<_> = icons.iter().enumerate().filter(|(_, o)| (o.w, o.h) == shape).map(|(i, o)| (patch.best(&o.quick, (dx, dy), 2), i)).collect();
+    all.sort_by(|a, b| b.0 .0.total_cmp(&a.0 .0));
+    let unit = size / FINE as f32;
+    let scores = all.iter().take(6).flat_map(|((_, dx, dy), i)| {
+        let corner = [middle(size)[0] + (*dx as f32 - PAD as f32) * unit, middle(size)[1] + (*dy as f32 - PAD as f32) * unit];
+        let near = (0..9).map(move |n| [corner[0] + (n % 3 - 1) as f32 * 0.5 * unit, corner[1] + (n / 3 - 1) as f32 * 0.5 * unit]);
+        near.filter_map(move |place| Some((Patch::new(shot, place, shape, size)?.score(&icons[*i].fine, PAD, PAD), *i, place)))
+    });
+    let scores: Vec<_> = scores.collect();
+    let &(score, icon, place) = scores.iter().max_by(|a, b| a.0.total_cmp(&b.0))?;
+    // İkisi de neredeyse aynı benziyorsa yanlış fiyat yazmaktansa hiç yazılmaz.
+    if scores.iter().any(|s| s.1 != icon && s.0 > score - DOUBT) {
+        return None;
+    }
+    let side = |cells: usize| (cells as f32 * size).round() as i32;
+    (score >= CERTAIN).then(|| Seen { icon, area: Rect { x: place[0].round() as i32, y: place[1].round() as i32, w: side(shape.0), h: side(shape.1) }, score })
+}
+
+/// Yeri bilinen karede duran simge.
+fn in_cell(shot: &Shot, icons: &[Icon], place: [f32; 2], cell: f32) -> Option<Seen> {
+    let patch = Patch::new(shot, place, (1, 1), cell)?;
+    // Boş kare
+    let lights = || patch.data.iter().map(light);
+    if lights().fold(0f32, f32::max) - lights().fold(255f32, f32::min) < 40.0 {
+        return None;
+    }
+    let small = icons.iter().enumerate().filter(|(_, o)| (o.w, o.h) == (1, 1));
+    let (score, at) = small.map(|(i, o)| (patch.best(&o.quick, (PAD, PAD), 1).0, i)).max_by(|a, b| a.0.total_cmp(&b.0))?;
+    if score < MAYBE { None } else { closest(shot, icons, at, place, cell) }
 }
 
 /// Kaba yerdeki item'ı bütün renkleriyle karşılaştırır. Aynı boydaki başka bir simge daha çok benziyorsa o döner.
@@ -399,8 +634,11 @@ pub mod tests {
     }
 
     /// Simgeyi oyunun yapacağı gibi büyütüp zeminin üstüne çizer.
-    pub fn paste(shot: &mut Shot, picture: &[u8], (pw, ph): (usize, usize), (x, y): (i32, i32), cell: f32) {
-        let scale = cell / SOURCE;
+    pub fn paste(shot: &mut Shot, picture: &[u8], size: (usize, usize), at: (i32, i32), cell: f32) {
+        paste_scaled(shot, picture, size, at, cell / SOURCE);
+    }
+
+    pub fn paste_scaled(shot: &mut Shot, picture: &[u8], (pw, ph): (usize, usize), (x, y): (i32, i32), scale: f32) {
         let (w, h) = ((pw as f32 * scale) as i32, (ph as f32 * scale) as i32);
         for oy in 0..h {
             for ox in 0..w {
@@ -431,7 +669,7 @@ pub mod tests {
     #[test]
     fn finds_icons_when_the_screen_settles() {
         let pictures: Vec<_> = [(1, 1, 1), (2, 1, 1), (3, 2, 1), (4, 2, 2), (5, 2, 4), (6, 2, 4)].map(|(seed, w, h)| (picture(seed, w, h), w, h)).into();
-        let icons: Vec<Icon> = pictures.iter().map(|(p, w, h)| Icon::new(p, 47 * w, 47 * h).unwrap()).collect();
+        let icons: Vec<Icon> = pictures.iter().map(|(p, w, h)| Icon::new(p, 47 * w, 47 * h, SOURCE, false).unwrap()).collect();
         let wanted = [true, false, true, true, true, false];
         let mut shot = empty(1280, 720, 9);
         let mut finder = Finder::default();
@@ -455,7 +693,7 @@ pub mod tests {
 
     #[test]
     fn same_picture_is_one_icon() {
-        let icon = |seed| Icon::new(&picture(seed, 2, 2), 94, 94).unwrap();
+        let icon = |seed| Icon::new(&picture(seed, 2, 2), 94, 94, SOURCE, false).unwrap();
         assert!(icon(4).same(&icon(4)) && !icon(4).same(&icon(7)));
     }
 }

@@ -3,6 +3,7 @@
 //! Fiyatlar ve simgeler poe.ninja'nın listesinden gelir.
 
 use crate::{
+    coins::{Coins, Store},
     game::{self, Rect},
     icons::{Finder, Icon},
     labels,
@@ -160,16 +161,16 @@ struct Book {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
-struct Tag {
-    name: String,
+pub struct Tag {
+    pub name: String,
     /// En düşük değer; `maybe` ise en yükseği.
-    divine: f64,
-    exalted: f64,
+    pub divine: f64,
+    pub exalted: f64,
     /// Aynı simgeli ya da adlı başka hâli daha pahalı.
-    more: bool,
-    thin: bool,
+    pub more: bool,
+    pub thin: bool,
     /// Tanımlanmamış item bu kadar unique'ten biri olabilir; belliyse 1.
-    choices: usize,
+    pub choices: usize,
 }
 
 impl Book {
@@ -266,6 +267,8 @@ struct Mark {
     h: i32,
     /// Yerdeki etiket mi, yoksa simge mi?
     ground: bool,
+    /// Para birimi gibi yığınlanan item; fiyatı karenin köşesine yazılır.
+    coin: bool,
     #[serde(flatten)]
     tag: Tag,
 }
@@ -305,6 +308,12 @@ fn read_label(shot: &Shot, area: Rect, scale: f32, book: &Book) -> Vec<(Rect, Ta
     Vec::new()
 }
 
+/// İkisini de kaplayan alan.
+fn around(a: Rect, b: Rect) -> Rect {
+    let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+    Rect { x, y, w: (a.x + a.w).max(b.x + b.w) - x, h: (a.y + a.h).max(b.y + b.h) - y }
+}
+
 fn near(a: Rect, b: Rect) -> bool {
     [(a.x, b.x), (a.y, b.y), (a.w, b.w), (a.h, b.h)].iter().all(|(a, b)| (a - b).abs() <= 2)
 }
@@ -334,6 +343,9 @@ struct Watcher {
     finder: Finder,
     labels: Vec<Label>,
     wanted: Vec<bool>,
+    /// Fiyatı bilinen para birimleri; `icons` gibi.
+    coins: Vec<(Rect, Tag, Shot)>,
+    coin_finder: Finder,
 }
 
 impl Watcher {
@@ -362,6 +374,11 @@ impl Watcher {
         }
     }
 
+    fn look_coins(&mut self, shot: &Shot, coins: &Coins) {
+        let seen = self.coin_finder.scan_all(shot, &coins.icons);
+        self.coins = seen.iter().filter_map(|s| Some((s.area, coins.tag(s.icon, shot, s.area)?, crop(shot, s.area)))).collect();
+    }
+
     fn moving(&self) -> bool {
         self.labels.iter().any(|l| !l.items.is_empty())
     }
@@ -386,12 +403,17 @@ impl Watcher {
     /// Envanter kapanınca ya da item yerinden alınınca işaretini kaldırır; ekranın tamamına yeniden bakılması beklenmez.
     fn check(&mut self, take: impl Fn(Rect) -> Option<Shot>) {
         self.icons.retain(|(area, _, old)| take(*area).is_some_and(|new| same_picture(old, &new)));
+        // Stash'te yüzlerce olabilir; hepsini kaplayan yer bir kez alınır.
+        let Some(all) = self.coins.iter().map(|c| c.0).reduce(around) else { return };
+        let now = take(all);
+        self.coins.retain(|(area, _, old)| now.as_ref().is_some_and(|now| same_picture(old, &crop(now, Rect { x: area.x - all.x, y: area.y - all.y, ..*area }))));
     }
 
     fn marks(&self, book: &Book) -> Vec<Mark> {
-        let icons = self.icons.iter().filter_map(|(at, icon, _)| Some(Mark { x: at.x, y: at.y, w: at.w, h: at.h, ground: false, tag: book.icon(*icon)? }));
-        let labels = self.labels.iter().flat_map(|l| l.items.iter().map(|(at, tag)| Mark { x: l.area.x + at.x, y: l.area.y + at.y, w: at.w, h: at.h, ground: true, tag: tag.clone() }));
-        icons.chain(labels).collect()
+        let icons = self.icons.iter().filter_map(|(at, icon, _)| Some(Mark { x: at.x, y: at.y, w: at.w, h: at.h, ground: false, coin: false, tag: book.icon(*icon)? }));
+        let labels = self.labels.iter().flat_map(|l| l.items.iter().map(|(at, tag)| Mark { x: l.area.x + at.x, y: l.area.y + at.y, w: at.w, h: at.h, ground: true, coin: false, tag: tag.clone() }));
+        let coins = self.coins.iter().map(|(at, tag, _)| Mark { x: at.x, y: at.y, w: at.w, h: at.h, ground: false, coin: true, tag: tag.clone() });
+        icons.chain(labels).chain(coins).collect()
     }
 }
 
@@ -408,18 +430,20 @@ pub fn watch(handle: AppHandle) {
     let book = Arc::new(Mutex::new(Arc::new(Book::new(saved, &folder))));
     let busy = Arc::new(AtomicBool::new(false));
     let mut tried: Option<(String, u64)> = None;
+    let mut store = Store::new(&handle.state::<App>().settings_path);
+    let mut used_coins: Option<Arc<Coins>> = None;
     let mut watcher = Watcher::default();
     let mut used: Option<Arc<Book>> = None;
     let mut last: Option<Arc<Shot>> = None;
     let mut shown: Option<(Rect, Vec<Mark>)> = None;
     loop {
         std::thread::sleep(Duration::from_millis(if watcher.moving() { 90 } else { 200 }));
-        let (enabled, league, least) = {
+        let (enabled, coins_on, league, least) = {
             let app = handle.state::<App>();
             let settings = app.settings.lock().unwrap();
-            (settings.unique_prices, settings.league.clone(), settings.unique_least)
+            (settings.unique_prices, settings.coin_prices, settings.league.clone(), settings.unique_least)
         };
-        let view = if enabled { game::view() } else { None };
+        let view = if enabled || coins_on { game::view() } else { None };
         let Some(view) = view else {
             if shown.take().is_some() {
                 game::hide(hwnd as _);
@@ -431,7 +455,7 @@ pub fn watch(handle: AppHandle) {
         let time = now();
         let fresh = current.prices.league == league && time.saturating_sub(current.prices.updated) < REFRESH;
         let waits = tried.as_ref().is_some_and(|(l, at)| *l == league && time.saturating_sub(*at) < RETRY);
-        if !fresh && !waits && !busy.swap(true, Ordering::SeqCst) {
+        if enabled && !fresh && !waits && !busy.swap(true, Ordering::SeqCst) {
             tried = Some((league.clone(), time));
             let (book, busy, folder, cache, league) = (book.clone(), busy.clone(), folder.clone(), cache.clone(), league.clone());
             tauri::async_runtime::spawn(async move {
@@ -447,16 +471,26 @@ pub fn watch(handle: AppHandle) {
             });
         }
         // Başka ligin ya da çok eski fiyat gösterilmez.
-        let usable = current.prices.league == league && time.saturating_sub(current.prices.updated) < TOO_OLD;
+        let usable = enabled && current.prices.league == league && time.saturating_sub(current.prices.updated) < TOO_OLD;
         if !usable || used.as_ref().is_none_or(|u| !Arc::ptr_eq(u, &current)) {
-            watcher = Watcher::default();
+            watcher = Watcher { coins: watcher.coins, coin_finder: watcher.coin_finder, ..Default::default() };
             used = Some(current.clone());
+        }
+        let coins = if coins_on { store.current(&league) } else { None };
+        if coins.as_ref().map(Arc::as_ptr) != used_coins.as_ref().map(Arc::as_ptr) {
+            (watcher.coins, watcher.coin_finder) = Default::default();
+            used_coins = coins.clone();
         }
         let shot = handle.state::<App>().screen.lock().unwrap().clone();
         let take = |part: Rect| league::capture(Rect { x: view.rect.x + part.x, y: view.rect.y + part.y, ..part });
-        match shot.filter(|s| usable && last.as_ref().is_none_or(|l| !Arc::ptr_eq(l, s)) && (s.w, s.h) == (view.rect.w, view.rect.h)) {
+        match shot.filter(|s| last.as_ref().is_none_or(|l| !Arc::ptr_eq(l, s)) && (s.w, s.h) == (view.rect.w, view.rect.h)) {
             Some(shot) => {
-                watcher.look(&shot, &current, least as f64 / current.prices.exalted.max(1.0));
+                if usable {
+                    watcher.look(&shot, &current, least as f64 / current.prices.exalted.max(1.0));
+                }
+                if let Some(coins) = &coins {
+                    watcher.look_coins(&shot, coins);
+                }
                 last = Some(shot);
             }
             None if watcher.moving() => watcher.follow(view.rect, take),

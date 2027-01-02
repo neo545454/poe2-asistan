@@ -32,7 +32,7 @@ export interface Item {
 }
 
 type PropName =
-  | "quality" | "itemLevel" | "gemLevel" | "mapTier" | "sockets" | "physical" | "elemental" | "chaos" | "aps" | "crit"
+  | "quality" | "itemLevel" | "requiredLevel" | "gemLevel" | "mapTier" | "sockets" | "physical" | "elemental" | "chaos" | "aps" | "crit"
   | "armour" | "evasion" | "energyShield" | "ward" | "block" | "spirit";
 
 const FLAGS = ["Corrupted", "Twice Corrupted", "Mirrored", "Unidentified", "Fractured Item", "Sanctified", "Unmodifiable"];
@@ -92,6 +92,10 @@ function readSection(item: Item, lines: string[], data: GameData) {
   if (lines.length === 1 && FLAGS.includes(flag)) {
     item.flags.add(flag === "Twice Corrupted" ? "Corrupted" : flag);
     return;
+  }
+  if (/^(Requires|Requirements):/.test(lines[0]) && !item.isGem) {
+    const level = /\bLevel:? (\d+)/.exec(lines.join(" "));
+    if (level) item.props.requiredLevel = Number(level[1]);
   }
   if (readProps(item, lines) || NOT_MODS.test(lines[0]) || item.isGem) return;
 
