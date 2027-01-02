@@ -3,7 +3,7 @@
 //! Fiyatlar ve simgeler poe.ninja'nın listesinden gelir.
 
 use crate::{
-    coins::{Coins, Store},
+    coins,
     game::{self, Rect},
     icons::{Finder, Icon},
     labels,
@@ -260,17 +260,17 @@ impl Book {
 
 /// Ekrandaki bir işaret; yer pencereye göredir.
 #[derive(Clone, Debug, PartialEq, Serialize)]
-struct Mark {
-    x: i32,
-    y: i32,
-    w: i32,
-    h: i32,
+pub struct Mark {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
     /// Yerdeki etiket mi, yoksa simge mi?
-    ground: bool,
+    pub ground: bool,
     /// Para birimi gibi yığınlanan item; fiyatı karenin köşesine yazılır.
-    coin: bool,
+    pub coin: bool,
     #[serde(flatten)]
-    tag: Tag,
+    pub tag: Tag,
 }
 
 #[derive(Clone, Serialize)]
@@ -308,12 +308,6 @@ fn read_label(shot: &Shot, area: Rect, scale: f32, book: &Book) -> Vec<(Rect, Ta
     Vec::new()
 }
 
-/// İkisini de kaplayan alan.
-fn around(a: Rect, b: Rect) -> Rect {
-    let (x, y) = (a.x.min(b.x), a.y.min(b.y));
-    Rect { x, y, w: (a.x + a.w).max(b.x + b.w) - x, h: (a.y + a.h).max(b.y + b.h) - y }
-}
-
 fn near(a: Rect, b: Rect) -> bool {
     [(a.x, b.x), (a.y, b.y), (a.w, b.w), (a.h, b.h)].iter().all(|(a, b)| (a - b).abs() <= 2)
 }
@@ -326,7 +320,7 @@ fn worn(at: Rect, (w, h): (i32, i32)) -> bool {
 }
 
 /// İki görüntü aynı şeyi mi gösteriyor? Üstüne gelinen item'ın zemini hafifçe renk değiştirir; bu sayılmaz.
-fn same_picture(a: &Shot, b: &Shot) -> bool {
+pub fn same_picture(a: &Shot, b: &Shot) -> bool {
     if (a.w, a.h) != (b.w, b.h) {
         return false;
     }
@@ -343,9 +337,6 @@ struct Watcher {
     finder: Finder,
     labels: Vec<Label>,
     wanted: Vec<bool>,
-    /// Fiyatı bilinen para birimleri; `icons` gibi.
-    coins: Vec<(Rect, Tag, Shot)>,
-    coin_finder: Finder,
 }
 
 impl Watcher {
@@ -374,11 +365,6 @@ impl Watcher {
         }
     }
 
-    fn look_coins(&mut self, shot: &Shot, coins: &Coins) {
-        let seen = self.coin_finder.scan_all(shot, &coins.icons);
-        self.coins = seen.iter().filter_map(|s| Some((s.area, coins.tag(s.icon, shot, s.area)?, crop(shot, s.area)))).collect();
-    }
-
     fn moving(&self) -> bool {
         self.labels.iter().any(|l| !l.items.is_empty())
     }
@@ -403,26 +389,76 @@ impl Watcher {
     /// Envanter kapanınca ya da item yerinden alınınca işaretini kaldırır; ekranın tamamına yeniden bakılması beklenmez.
     fn check(&mut self, take: impl Fn(Rect) -> Option<Shot>) {
         self.icons.retain(|(area, _, old)| take(*area).is_some_and(|new| same_picture(old, &new)));
-        // Stash'te yüzlerce olabilir; hepsini kaplayan yer bir kez alınır.
-        let Some(all) = self.coins.iter().map(|c| c.0).reduce(around) else { return };
-        let now = take(all);
-        self.coins.retain(|(area, _, old)| now.as_ref().is_some_and(|now| same_picture(old, &crop(now, Rect { x: area.x - all.x, y: area.y - all.y, ..*area }))));
     }
 
     fn marks(&self, book: &Book) -> Vec<Mark> {
         let icons = self.icons.iter().filter_map(|(at, icon, _)| Some(Mark { x: at.x, y: at.y, w: at.w, h: at.h, ground: false, coin: false, tag: book.icon(*icon)? }));
         let labels = self.labels.iter().flat_map(|l| l.items.iter().map(|(at, tag)| Mark { x: l.area.x + at.x, y: l.area.y + at.y, w: at.w, h: at.h, ground: true, coin: false, tag: tag.clone() }));
-        let coins = self.coins.iter().map(|(at, tag, _)| Mark { x: at.x, y: at.y, w: at.w, h: at.h, ground: false, coin: true, tag: tag.clone() });
-        icons.chain(labels).chain(coins).collect()
+        icons.chain(labels).collect()
+    }
+}
+
+/// Oyunun üstündeki saydam işaret penceresi. Unique'leri ve para birimlerini ayrı iş parçacıkları arar, ikisi de buraya yazar.
+pub struct Overlay {
+    window: tauri::WebviewWindow,
+    hwnd: usize,
+    uniques: Vec<Mark>,
+    coins: Vec<Mark>,
+    shown: Option<(Rect, Vec<Mark>)>,
+}
+
+impl Overlay {
+    fn new(handle: &AppHandle) -> Option<Self> {
+        let window = handle.get_webview_window("uniques")?;
+        let hwnd = window.hwnd().ok()?.0 as usize;
+        game::hide_from_capture(hwnd as _);
+        let _ = window.set_ignore_cursor_events(true);
+        Some(Self { window, hwnd, uniques: Vec::new(), coins: Vec::new(), shown: None })
+    }
+
+    pub fn set_coins(&mut self, screen: Rect, marks: Vec<Mark>) {
+        self.coins = marks;
+        self.draw(screen);
+    }
+
+    fn set_uniques(&mut self, screen: Rect, marks: Vec<Mark>) {
+        self.uniques = marks;
+        self.draw(screen);
+    }
+
+    fn draw(&mut self, screen: Rect) {
+        let marks: Vec<Mark> = self.uniques.iter().chain(&self.coins).cloned().collect();
+        if marks.is_empty() {
+            if self.shown.take().is_some() {
+                game::hide(self.hwnd as _);
+            }
+            return;
+        }
+        if self.shown.as_ref().is_some_and(|(rect, old)| *rect == screen && *old == marks) {
+            return;
+        }
+        // Pencere yalnızca işaretlerin olduğu yeri kaplar; yazılar kutunun dışına taşabilir.
+        let (side, above) = ((screen.h as f32 * 0.2) as i32, (screen.h as f32 * 0.03) as i32);
+        let left = (marks.iter().map(|m| m.x).min().unwrap_or(0) - above).max(0);
+        let top = (marks.iter().map(|m| m.y).min().unwrap_or(0) - above).max(0);
+        let right = (marks.iter().map(|m| m.x + m.w).max().unwrap_or(0) + side).min(screen.w);
+        let bottom = (marks.iter().map(|m| m.y + m.h).max().unwrap_or(0) + above).min(screen.h);
+        let _ = self.window.set_size(PhysicalSize::new((right - left).max(1) as u32, (bottom - top).max(1) as u32));
+        let _ = self.window.set_position(PhysicalPosition::new(screen.x + left, screen.y + top));
+        let placed = marks.iter().map(|m| Mark { x: m.x - left, y: m.y - top, ..m.clone() }).collect();
+        let _ = self.window.emit("uniques", Marks { marks: placed, font: screen.h as f64 * 0.0145 });
+        if self.shown.is_none() {
+            game::show_quietly(self.hwnd as _);
+        }
+        self.shown = Some((screen, marks));
     }
 }
 
 /// Oyun öndeyken değerli unique'leri arar ve üstlerine saydam bir pencerede işaret koyar.
 pub fn watch(handle: AppHandle) {
-    let Some(window) = handle.get_webview_window("uniques") else { return };
-    let Ok(hwnd) = window.hwnd().map(|h| h.0 as usize) else { return };
-    game::hide_from_capture(hwnd as _);
-    let _ = window.set_ignore_cursor_events(true);
+    let Some(overlay) = Overlay::new(&handle).map(|o| Arc::new(Mutex::new(o))) else { return };
+    let (other, shared) = (handle.clone(), overlay.clone());
+    std::thread::spawn(move || coins::watch(other, shared));
     game::lower_priority();
     let folder: PathBuf = handle.state::<App>().settings_path.with_file_name("unique-icons");
     let cache = folder.with_file_name("unique-prices.json");
@@ -430,32 +466,29 @@ pub fn watch(handle: AppHandle) {
     let book = Arc::new(Mutex::new(Arc::new(Book::new(saved, &folder))));
     let busy = Arc::new(AtomicBool::new(false));
     let mut tried: Option<(String, u64)> = None;
-    let mut store = Store::new(&handle.state::<App>().settings_path);
-    let mut used_coins: Option<Arc<Coins>> = None;
     let mut watcher = Watcher::default();
     let mut used: Option<Arc<Book>> = None;
     let mut last: Option<Arc<Shot>> = None;
-    let mut shown: Option<(Rect, Vec<Mark>)> = None;
+    let mut screen = Rect { x: 0, y: 0, w: 0, h: 0 };
     loop {
         std::thread::sleep(Duration::from_millis(if watcher.moving() { 90 } else { 200 }));
-        let (enabled, coins_on, league, least) = {
+        let (enabled, league, least) = {
             let app = handle.state::<App>();
             let settings = app.settings.lock().unwrap();
-            (settings.unique_prices, settings.coin_prices, settings.league.clone(), settings.unique_least)
+            (settings.unique_prices, settings.league.clone(), settings.unique_least)
         };
-        let view = if enabled || coins_on { game::view() } else { None };
+        let view = if enabled { game::view() } else { None };
         let Some(view) = view else {
-            if shown.take().is_some() {
-                game::hide(hwnd as _);
-            }
+            overlay.lock().unwrap().set_uniques(screen, Vec::new());
             (watcher, last) = (Watcher::default(), None);
             continue;
         };
+        screen = view.rect;
         let current = book.lock().unwrap().clone();
         let time = now();
         let fresh = current.prices.league == league && time.saturating_sub(current.prices.updated) < REFRESH;
         let waits = tried.as_ref().is_some_and(|(l, at)| *l == league && time.saturating_sub(*at) < RETRY);
-        if enabled && !fresh && !waits && !busy.swap(true, Ordering::SeqCst) {
+        if !fresh && !waits && !busy.swap(true, Ordering::SeqCst) {
             tried = Some((league.clone(), time));
             let (book, busy, folder, cache, league) = (book.clone(), busy.clone(), folder.clone(), cache.clone(), league.clone());
             tauri::async_runtime::spawn(async move {
@@ -471,15 +504,10 @@ pub fn watch(handle: AppHandle) {
             });
         }
         // Başka ligin ya da çok eski fiyat gösterilmez.
-        let usable = enabled && current.prices.league == league && time.saturating_sub(current.prices.updated) < TOO_OLD;
+        let usable = current.prices.league == league && time.saturating_sub(current.prices.updated) < TOO_OLD;
         if !usable || used.as_ref().is_none_or(|u| !Arc::ptr_eq(u, &current)) {
-            watcher = Watcher { coins: watcher.coins, coin_finder: watcher.coin_finder, ..Default::default() };
+            watcher = Watcher::default();
             used = Some(current.clone());
-        }
-        let coins = if coins_on { store.current(&league) } else { None };
-        if coins.as_ref().map(Arc::as_ptr) != used_coins.as_ref().map(Arc::as_ptr) {
-            (watcher.coins, watcher.coin_finder) = Default::default();
-            used_coins = coins.clone();
         }
         let shot = handle.state::<App>().screen.lock().unwrap().clone();
         let take = |part: Rect| league::capture(Rect { x: view.rect.x + part.x, y: view.rect.y + part.y, ..part });
@@ -488,39 +516,13 @@ pub fn watch(handle: AppHandle) {
                 if usable {
                     watcher.look(&shot, &current, least as f64 / current.prices.exalted.max(1.0));
                 }
-                if let Some(coins) = &coins {
-                    watcher.look_coins(&shot, coins);
-                }
                 last = Some(shot);
             }
             None if watcher.moving() => watcher.follow(view.rect, take),
             None => {}
         }
         watcher.check(take);
-        let marks = watcher.marks(&current);
-        if marks.is_empty() {
-            if shown.take().is_some() {
-                game::hide(hwnd as _);
-            }
-            continue;
-        }
-        if shown.as_ref().is_some_and(|(rect, old)| *rect == view.rect && *old == marks) {
-            continue;
-        }
-        // Pencere yalnızca işaretlerin olduğu yeri kaplar; yazılar kutunun dışına taşabilir.
-        let (side, above) = ((view.rect.h as f32 * 0.2) as i32, (view.rect.h as f32 * 0.03) as i32);
-        let left = (marks.iter().map(|m| m.x).min().unwrap_or(0) - above).max(0);
-        let top = (marks.iter().map(|m| m.y).min().unwrap_or(0) - above).max(0);
-        let right = (marks.iter().map(|m| m.x + m.w).max().unwrap_or(0) + side).min(view.rect.w);
-        let bottom = (marks.iter().map(|m| m.y + m.h).max().unwrap_or(0) + above).min(view.rect.h);
-        let _ = window.set_size(PhysicalSize::new((right - left).max(1) as u32, (bottom - top).max(1) as u32));
-        let _ = window.set_position(PhysicalPosition::new(view.rect.x + left, view.rect.y + top));
-        let placed = marks.iter().map(|m| Mark { x: m.x - left, y: m.y - top, ..m.clone() }).collect();
-        let _ = window.emit("uniques", Marks { marks: placed, font: view.rect.h as f64 * 0.0145 });
-        if shown.is_none() {
-            game::show_quietly(hwnd as _);
-        }
-        shown = Some((view.rect, marks));
+        overlay.lock().unwrap().set_uniques(screen, watcher.marks(&current));
     }
 }
 

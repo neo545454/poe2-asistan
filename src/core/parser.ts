@@ -40,6 +40,7 @@ const SUFFIX_TYPES: Record<string, string> = {
   rune: "rune", "added rune": "rune", enchant: "enchant", implicit: "implicit",
   desecrated: "desecrated", crafted: "crafted", fractured: "fractured",
 };
+const OWN_TYPES = new Set(["explicit", "fractured", "desecrated", "crafted"]);
 const NOT_MODS = /^(Requires|Requirements|Sockets|Item Level|Note|Stack Size|Quality|Level): ?/;
 const NUMBER = /(?<!\d|\))[+-]?\d+(?:\.\d+)?(?:\((-?[^)-]*)(?:-([^)]+))?\))?/g;
 
@@ -153,13 +154,15 @@ function addMods(
     if (line.endsWith(")") && note) note = false;
   }
 
+  // Relic'lerin özellikleri sitede kendi grubundadır.
+  const group = (type: string) => (item.category === "Relic" && OWN_TYPES.has(type) ? "sanctum" : type);
   const found: Mod[] = [];
   for (let start = 0; start < lines.length; start++) {
     let mod: Mod | undefined;
     // Bazı özellikler birden fazla satıra yayılır.
     for (let end = lines.length; end > start && !mod; end--) {
       const part = lines.slice(start, end);
-      const lineType = part.map(suffixType).find(Boolean) ?? type;
+      const lineType = group(part.map(suffixType).find(Boolean) ?? type);
       const text = part.map((l) => (suffixType(l) ? l.replace(/ \([a-z ]+\)$/, "") : l)).map(plain).join("\n");
       const match = matchStat(text.replace(/ \(Max Level \d+\)$/, ""), item, lineType, data);
       if (match) {
@@ -171,7 +174,7 @@ function addMods(
         start = end - 1;
       }
     }
-    found.push(mod ?? { text: plain(lines[start]), type: suffixType(lines[start]) ?? type, tier });
+    found.push(mod ?? { text: plain(lines[start]), type: group(suffixType(lines[start]) ?? type), tier });
   }
   if (sure || found.some((m) => m.stat)) item.mods.push(...found);
 }

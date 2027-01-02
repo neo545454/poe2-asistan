@@ -20,6 +20,8 @@ export interface Settings {
   unique_least: number;
   /** Para birimi, rün gibi item'ların karesine fiyatı yazılsın mı? */
   coin_prices: boolean;
+  /** Yere düşünce sesi değiştirilen item'lar ve ses dosyaları */
+  drop_sounds: Record<string, string>;
 }
 export interface PopupContent { mode: "price" | "translate"; text: string | null; screens: ScreenLine[][]; cursor: [x: number, y: number] }
 /** `amount` okunamadıysa null olur ve değer tek tanesinindir. Fiyat bilinmiyorsa `exalted` null olur; `pending`: skill fiyatının arama sırası, 0 şu an aranıyor. */
@@ -155,6 +157,13 @@ export const api = {
   loadBuild: (code: string) => invoke<Character>("load_build", { code }),
   savedBuilds: () => invoke<SavedBuild[]>("saved_builds"),
   openPob2: () => invoke<boolean>("open_pob2"),
+  dropSounds: () => invoke<{ names: string[]; items: string[] }>("drop_sounds"),
+  setDropSounds: (chosen: Record<string, string>) => invoke<string[]>("set_drop_sounds", { chosen }),
+  addSound: async (file: File) => invoke<string>("add_sound", new Uint8Array(await file.arrayBuffer()), { headers: { name: encodeURIComponent(file.name) } }),
+  readSound: (name: string) => invoke<ArrayBuffer>("read_sound", { name }),
+  installFilter: () => invoke<string>("install_filter"),
+  openFubgun: () => invoke<void>("open_fubgun"),
+  openSounds: () => invoke<void>("open_sounds"),
   openDiscord: () => invoke<void>("open_discord"),
   downloadPob2: () => invoke<void>("download_pob2"),
   followBuild: (path: string) => invoke<Character>("follow_build", { path }),

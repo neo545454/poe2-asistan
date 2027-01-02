@@ -884,3 +884,30 @@ test("gereken seviye Ctrl+D aramasında seçilebilir", () => {
   expect(buildQuery(s, "any").query.filters.req_filters).toEqual({ filters: { lvl: { min: 60, max: 90 } } });
   expect(search("RareWithImplicit").filters.find((f) => f.label === "requiredLevel")?.value).toBe(45);
 });
+
+test("relic özellikleri sitedeki kendi grubunda aranır", () => {
+  const relic = `Item Class: Relics
+Rarity: Magic
+Reinforced Urn Relic of Travel
+--------
+Item Level: 80
+--------
+{ Prefix Modifier "Reinforced" (Tier: 1) }
++20(20-22)% to Honour Resistance
+{ Suffix Modifier "of Travel" (Tier: 1) }
+10(7-10)% increased Movement Speed
+{ Suffix Modifier "x" (Tier: 1) }
+Bosses deal 10(10-8)% reduced Damage
+--------
+Place this item on the Relic Altar at the start of the Trial of the Sekhemas`;
+  const item = parseItem(relic, data)!;
+  const s = createSearch(item, 10);
+  expect(s.unmatched).toEqual([]);
+  const stats = s.filters.filter((f) => f.kind === "stat");
+  expect(stats.map((f) => f.ids![0].split(".")[0])).toEqual(["sanctum", "sanctum", "sanctum"]);
+  expect(stats.map((f) => [f.min, f.max])).toEqual([[18, undefined], [9, undefined], [undefined, -9]]);
+  const all = statChoices(data);
+  expect(findStats(all, "honour resistance", "Relic")[0].filter.ids).toEqual(["sanctum.stat_2287831219"]);
+  expect(toFilter(findStats(all, "movement speed", "Relic")[0], data, { category: "Relic", rarity: "Magic" }).ids).toEqual(["sanctum.stat_1416455556"]);
+  expect(findStats(all, "honour", "Ring").some((c) => c.tag === "sanctum")).toBe(false);
+});

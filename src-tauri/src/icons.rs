@@ -28,6 +28,8 @@ const PLACES: usize = 3000;
 const CLOSE: f32 = 0.64;
 /// Komşu karelerden bir bakışta en çok bu kadarına bakılır.
 const CELLS: usize = 200;
+/// Birlikte sınanan aday sayısı.
+const TOGETHER: usize = 24;
 /// Çeşidi çok olduğu için rastgele benzeyen de çıkar; kesin sayılma puanı daha yüksektir.
 const CERTAIN: f32 = 0.9;
 const DOUBT: f32 = 0.005;
@@ -102,6 +104,13 @@ fn shrink(data: &[u8], (w, h): (usize, usize), [x, y, aw, ah]: [f32; 4], (ow, oh
         }
     }
     out
+}
+
+/// Aynı karenin iki adayı mı? En az yarım kare üst üste binerler.
+fn overlap(a: &Rect, b: &Rect, cell: f32) -> bool {
+    let gap = |a: i32, aw: i32, b: i32, bw: i32| (a + aw).min(b + bw) - a.max(b);
+    let half = cell as i32 / 2;
+    gap(a.x, a.w, b.x, b.w) >= half && gap(a.y, a.h, b.y, b.h) >= half
 }
 
 fn light(p: &[f32; 4]) -> f32 {
@@ -239,12 +248,41 @@ pub struct Finder {
     /// Her karenin kaç bakıştır değişmediği.
     still: Vec<u8>,
     seen: Vec<Seen>,
+    /// Daha önce tanınanlar ve görüntüleri: aynı yerde yeniden görünen item aranmadan bilinir.
+    known: Vec<(Seen, Shot)>,
+}
+
+/// Hatırlanan en çok item.
+const KNOWN: usize = 400;
+
+/// Görüntüler neredeyse aynı mı? Yığındaki sayı değişebilir, item değişemez.
+fn unchanged(old: &Shot, shot: &Shot, at: &Rect) -> bool {
+    if at.x < 0 || at.y < 0 || at.x + at.w > shot.w || at.y + at.h > shot.h {
+        return false;
+    }
+    let (mut total, mut far) = (0u64, 0usize);
+    for y in 0..at.h {
+        let row = |s: &Shot, x: i32, y: i32| ((y * s.w + x) * 4) as usize;
+        let (a, b) = (&old.bgra[row(old, 0, y)..][..at.w as usize * 4], &shot.bgra[row(shot, at.x, at.y + y)..][..at.w as usize * 4]);
+        for (a, b) in a.chunks_exact(4).zip(b.chunks_exact(4)) {
+            let most = (0..3).map(|c| a[c].abs_diff(b[c])).max().unwrap_or(0);
+            total += most as u64;
+            far += (most > 45) as usize;
+        }
+    }
+    let pixels = (at.w * at.h) as usize;
+    total <= 8 * pixels as u64 && far * 25 <= pixels
 }
 
 impl Finder {
     /// Her yere yeniden bakılsın.
     pub fn reset(&mut self) {
         *self = Self::default();
+    }
+
+    /// Her yere yeniden bakılsın ama tanınmış item'lar hatırlansın.
+    pub fn forget_screen(&mut self) {
+        *self = Self { known: std::mem::take(&mut self.known), ..Self::default() };
     }
 
     pub fn seen(&self) -> &[Seen] {
@@ -261,7 +299,36 @@ impl Finder {
         self.look(shot, icons, wanted, false)
     }
 
-    fn look(&mut self, shot: &Shot, icons: &[Icon], wanted: &[bool], dense: bool) -> &[Seen] {
+    /// Değişen yerleri işaretler ama aramaz; hatırlanan item'lar hemen `seen`e girer. Ardından alınan görüntüde `scan_all` yenileri arar.
+    pub fn settle(&mut self, shot: &Shot, icons: &[Icon]) -> &[Seen] {
+        self.update(shot, icons, &vec![true; icons.len()], false);
+        self.recall(shot);
+        &self.seen
+    }
+
+    fn recall(&mut self, shot: &Shot) {
+        for (seen, old) in &self.known {
+            let free = self.seen.iter().all(|o| !overlap(&o.area, &seen.area, shot.h as f32 * CELL));
+            if free && unchanged(old, shot, &seen.area) {
+                self.seen.push(seen.clone());
+            }
+        }
+    }
+
+    fn remember(&mut self, shot: &Shot) {
+        for seen in &self.seen {
+            if self.known.iter().any(|(k, old)| k.icon == seen.icon && k.area == seen.area && unchanged(old, shot, &seen.area)) {
+                continue;
+            }
+            self.known.push((seen.clone(), crate::rewards::crop(shot, seen.area)));
+        }
+        let extra = self.known.len().saturating_sub(KNOWN);
+        self.known.drain(..extra);
+    }
+
+    /// Hangi yerlerin durduğunu yeniler, yerinde olmayan item'ları bırakır. İlk görüntüyse ya da boyu değiştiyse `false`.
+    /// `advance`: değişmeyen yerler bir bakış daha durmuş sayılır.
+    fn update(&mut self, shot: &Shot, icons: &[Icon], wanted: &[bool], advance: bool) -> bool {
         let cell = shot.h as f32 * CELL;
         let step = cell / COARSE as f32;
         let size = ((shot.w as f32 / step) as usize, (shot.h as f32 / step) as usize);
@@ -271,12 +338,12 @@ impl Finder {
         if self.size != size {
             (self.size, self.still, self.seen) = (size, vec![0; blocks.0 * blocks.1], Vec::new());
             self.small = small;
-            return &self.seen;
+            return false;
         }
         for (i, still) in self.still.iter_mut().enumerate() {
             let (bx, by) = (i % blocks.0 * COARSE, i / blocks.0 * COARSE);
             let moved = (by..by + COARSE).flat_map(|y| (bx..bx + COARSE).map(move |x| y * size.0 + x)).map(|at| (small[at] - self.small[at]).abs()).sum::<f32>();
-            *still = if moved > 1.5 * (COARSE * COARSE) as f32 { 0 } else { still.saturating_add(1) };
+            *still = if moved > 1.5 * (COARSE * COARSE) as f32 { 0 } else { still.saturating_add(advance as u8) };
         }
         self.small = small;
 
@@ -296,7 +363,20 @@ impl Finder {
             })
             .collect();
         self.seen = kept;
+        true
+    }
 
+    fn look(&mut self, shot: &Shot, icons: &[Icon], wanted: &[bool], dense: bool) -> &[Seen] {
+        if !self.update(shot, icons, wanted, true) {
+            return &self.seen;
+        }
+        if dense {
+            self.recall(shot);
+        }
+        let cell = shot.h as f32 * CELL;
+        let step = cell / COARSE as f32;
+        let size = self.size;
+        let blocks = (size.0 / COARSE, size.1 / COARSE);
         let mut maybe: Vec<(f32, usize, f32, f32)> = Vec::new();
         let mut shapes: Vec<(usize, usize)> = icons.iter().zip(wanted).filter(|(_, w)| **w).map(|(i, _)| (i.w, i.h)).collect();
         shapes.sort_unstable();
@@ -346,42 +426,53 @@ impl Finder {
         }
         maybe.sort_by(|a, b| b.0.total_cmp(&a.0));
         maybe.truncate(if dense { PLACES } else { MOST });
-        let overlap = |a: &Rect, b: &Rect| {
-            let gap = |a: i32, aw: i32, b: i32, bw: i32| (a + aw).min(b + bw) - a.max(b);
-            let half = cell as i32 / 2;
-            gap(a.x, a.w, b.x, b.w) >= half && gap(a.y, a.h, b.y, b.h) >= half
-        };
+        let overlap = |a: &Rect, b: &Rect| overlap(a, b, cell);
         let mut found: Vec<Seen> = Vec::new();
         let mut failed: Vec<[f32; 2]> = Vec::new();
-        for (_, at, x, y) in maybe {
-            let place = [x, y];
-            // Sık dizili simgelerde, yeri dolmuş adaylara bir daha bakılmaz.
-            let area = Rect { x: place[0] as i32, y: place[1] as i32, w: (icons[at].w as f32 * cell) as i32, h: (icons[at].h as f32 * cell) as i32 };
-            if dense && failed.iter().filter(|f| (f[0] - x).abs().max((f[1] - y).abs()) < 2.0 * step).count() > 1 {
-                continue;
-            }
-            if !dense || found.iter().chain(&self.seen).all(|o| !overlap(&o.area, &area)) {
-                match if dense { closest(shot, icons, at, place, cell) } else { verify(shot, icons, at, place, cell) } {
-                    Some(new) => found.push(new),
-                    None => failed.push(place),
+        if dense {
+            // Umut verenler küçük gruplar hâlinde birlikte sınanır. Yeri dolmuş adaylara bir daha bakılmaz.
+            let place = |at: usize, x: f32, y: f32| Rect { x: x as i32, y: y as i32, w: (icons[at].w as f32 * cell) as i32, h: (icons[at].h as f32 * cell) as i32 };
+            let mut rest = maybe.into_iter().peekable();
+            while rest.peek().is_some() {
+                let mut group: Vec<(usize, usize, f32, f32)> = Vec::new();
+                while let Some((_, at, x, y)) = rest.next_if(|_| group.len() < TOGETHER) {
+                    let hopeless = failed.iter().filter(|f| (f[0] - x).abs().max((f[1] - y).abs()) < 2.0 * step).count() > 1;
+                    if !hopeless && found.iter().chain(&self.seen).all(|o| !overlap(&o.area, &place(at, x, y))) {
+                        group.push((group.len(), at, x, y));
+                    }
+                }
+                let mut tested = spread(group, |(order, at, x, y)| (order, at, x, y, closest(shot, icons, at, [x, y], cell)));
+                tested.sort_by_key(|t| t.0);
+                for (_, at, x, y, new) in tested {
+                    match new {
+                        Some(new) if found.iter().all(|o| !overlap(&o.area, &place(at, x, y))) => found.push(new),
+                        Some(_) => {}
+                        None => failed.push([x, y]),
+                    }
                 }
             }
-        }
-        if dense {
             // Envanterin ve stash'in kareleri bitişiktir: bulunanın yanındaki kareye tam yerinden bakılır.
             let mut next = 0;
             let mut tried: Vec<Rect> = Vec::new();
-            while let Some(from) = found.get(next).map(|s| s.area) {
-                next += 1;
-                for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-                    let area = Rect { x: from.x + (dx as f32 * cell).round() as i32, y: from.y + (dy as f32 * cell).round() as i32, w: cell as i32, h: cell as i32 };
-                    let known = found.iter().chain(&self.seen).any(|o| overlap(&o.area, &area)) || tried.iter().any(|o| overlap(o, &area));
-                    if known || from.w > area.w * 3 / 2 || from.h > area.h * 3 / 2 || tried.len() >= CELLS {
-                        continue;
+            while next < found.len() {
+                let mut group: Vec<Rect> = Vec::new();
+                for from in found[next..].iter().map(|s| s.area) {
+                    for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                        let area = Rect { x: from.x + (dx as f32 * cell).round() as i32, y: from.y + (dy as f32 * cell).round() as i32, w: cell as i32, h: cell as i32 };
+                        let known = found.iter().chain(&self.seen).any(|o| overlap(&o.area, &area)) || tried.iter().any(|o| overlap(o, &area));
+                        if known || from.w > area.w * 3 / 2 || from.h > area.h * 3 / 2 || tried.len() >= CELLS {
+                            continue;
+                        }
+                        tried.push(area);
+                        group.push(area);
                     }
-                    tried.push(area);
-                    found.extend(in_cell(shot, icons, [area.x as f32, area.y as f32], cell));
                 }
+                next = found.len();
+                found.extend(spread(group, |area| in_cell(shot, icons, [area.x as f32, area.y as f32], cell)).into_iter().flatten());
+            }
+        } else {
+            for (_, at, x, y) in maybe {
+                found.extend(verify(shot, icons, at, [x, y], cell));
             }
         }
         found.sort_by(|a, b| b.score.total_cmp(&a.score));
@@ -389,6 +480,9 @@ impl Finder {
             if wanted[new.icon] && self.seen.iter().all(|o| !overlap(&o.area, &new.area)) {
                 self.seen.push(new);
             }
+        }
+        if dense {
+            self.remember(shot);
         }
         &self.seen
     }
@@ -413,6 +507,21 @@ impl Finder {
 /// Bir aday: (puan, simge, x, y); yer ekran pikselidir.
 type Maybe = (f32, usize, f32, f32);
 
+/// İşi düşük öncelikli birkaç iş parçacığına bölüştürür; sıra korunmaz.
+fn spread<T: Send, R: Send>(work: Vec<T>, run: impl Fn(T) -> R + Sync) -> Vec<R> {
+    let threads = 4.min(work.len()).max(1);
+    let mut parts: Vec<Vec<T>> = (0..threads).map(|_| Vec::new()).collect();
+    work.into_iter().enumerate().for_each(|(i, item)| parts[i % threads].push(item));
+    std::thread::scope(|scope| {
+        let run = &run;
+        let parts: Vec<_> = parts.into_iter().map(|part| scope.spawn(move || {
+            crate::game::lower_priority();
+            part.into_iter().map(run).collect::<Vec<R>>()
+        })).collect();
+        parts.into_iter().filter_map(|p| p.join().ok()).flatten().collect()
+    })
+}
+
 /// Bu boydaki simgelerin durabileceği yerler. Küçük simgede yarım adımlık kayma bile benzerliği yok ettiği için ekrana
 /// yarım adım kaydırılmış dört görüntüyle bakılır.
 fn dense_places(shot: &Shot, icons: &[Icon], shape: (usize, usize), places: &[(usize, usize)], size: (usize, usize), cell: f32) -> Vec<Maybe> {
@@ -434,7 +543,7 @@ fn dense_places(shot: &Shot, icons: &[Icon], shape: (usize, usize), places: &[(u
     let mut best: Vec<Vec<Maybe>> = best.into_values().collect();
     best.sort_by(|a, b| first(b).total_cmp(&first(a)));
     best.truncate(PLACES);
-    let tried = best.into_iter().filter_map(|mut own| {
+    let quick = |mut own: Vec<Maybe>| {
         own.sort_by(|a, b| a.2.total_cmp(&b.2).then(a.3.total_cmp(&b.3)));
         let mut patch: Option<(f32, f32, Patch)> = None;
         let mut top: Option<Maybe> = None;
@@ -449,9 +558,8 @@ fn dense_places(shot: &Shot, icons: &[Icon], shape: (usize, usize), places: &[(u
             }
         }
         top
-    });
-    let tried: Vec<Maybe> = tried.collect();
-    tried
+    };
+    spread(best, quick).into_iter().flatten().collect()
 }
 
 /// Bölmenin en iyi `EACH` adayını tutar; her simge bir kez.

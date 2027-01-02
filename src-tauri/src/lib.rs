@@ -1,6 +1,7 @@
 mod build;
 mod coins;
 mod engine;
+mod filter;
 mod game;
 mod icons;
 mod labels;
@@ -170,6 +171,81 @@ fn saved_builds(handle: AppHandle) -> Vec<pob::Saved> {
 #[tauri::command]
 fn open_pob2() -> bool {
     pob::open()
+}
+
+/// Oyunun ayar ve filtre klasörü
+fn game_folder(handle: &AppHandle) -> std::path::PathBuf {
+    handle.path().document_dir().unwrap_or_default().join("My Games").join("Path of Exile 2")
+}
+
+fn sound_folder(app: &App) -> std::path::PathBuf {
+    app.settings_path.with_file_name("sounds")
+}
+
+#[derive(serde::Serialize)]
+struct Sounds {
+    names: Vec<String>,
+    /// Filtrelerde sesi değiştirilebilecek item'lar
+    items: std::collections::BTreeSet<String>,
+}
+
+#[tauri::command(async)]
+fn drop_sounds(handle: AppHandle, app: State<'_, App>) -> Sounds {
+    Sounds { names: filter::sounds(&sound_folder(&app)), items: filter::items(&game_folder(&handle)) }
+}
+
+/// Sesleri filtrelere koyar ve ayarlara yazar; değiştirilemeyen item'ları verir.
+#[tauri::command(async)]
+fn set_drop_sounds(handle: AppHandle, app: State<'_, App>, chosen: filter::Chosen) -> Result<Vec<String>, String> {
+    let left = filter::apply(&game_folder(&handle), &sound_folder(&app), &chosen)?;
+    remember_sounds(&handle, chosen)?;
+    Ok(left)
+}
+
+fn remember_sounds(handle: &AppHandle, chosen: filter::Chosen) -> Result<(), String> {
+    let app = handle.state::<App>();
+    let mut settings = app.settings.lock().unwrap();
+    settings.drop_sounds = chosen;
+    settings.save(&app.settings_path)?;
+    let _ = handle.emit("settings", settings.clone());
+    Ok(())
+}
+
+/// Ses dosyasının içeriği gövdede, adı başlıkta gelir.
+#[tauri::command(async)]
+fn add_sound(app: State<'_, App>, request: tauri::ipc::Request<'_>) -> Result<String, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("sound_type".into()) };
+    let name = request.headers().get("name").and_then(|n| n.to_str().ok()).unwrap_or_default();
+    let url = reqwest::Url::parse(&format!("http://x/?n={name}")).map_err(|e| e.to_string())?;
+    let name = url.query_pairs().next().map(|(_, n)| n.into_owned()).unwrap_or_default();
+    filter::add(&sound_folder(&app), &name, bytes)
+}
+
+/// NeverSink'in bütün sıkılıklarını kurar; seçili sesler yeni filtrelerde de kalır.
+#[tauri::command]
+async fn install_filter(handle: AppHandle, app: State<'_, App>) -> Result<String, String> {
+    let files = filter::download().await?;
+    let (game, sounds, backup) = (game_folder(&handle), sound_folder(&app), app.settings_path.with_file_name("filter-backup"));
+    let chosen = app.settings.lock().unwrap().drop_sounds.clone();
+    filter::install(&game, &sounds, &backup, &files, &chosen)
+}
+
+/// Fubgun'ın filtrelerinin listesini tarayıcıda açar.
+#[tauri::command]
+fn open_fubgun() {
+    browse(filter::FUBGUN);
+}
+
+#[tauri::command(async)]
+fn read_sound(app: State<'_, App>, name: String) -> Result<tauri::ipc::Response, String> {
+    filter::read(&sound_folder(&app), &name).map(tauri::ipc::Response::new).ok_or_else(|| "sound_missing".into())
+}
+
+#[tauri::command(async)]
+fn open_sounds(app: State<'_, App>) {
+    let folder = sound_folder(&app);
+    let _ = std::fs::create_dir_all(&folder);
+    browse(&folder.to_string_lossy());
 }
 
 /// Topluluğun Discord davetini tarayıcıda açar.
@@ -642,7 +718,7 @@ fn watch_rewards(handle: AppHandle) {
     let skill_wait = Arc::new(AtomicU64::new(0));
     let mut pause = 3000;
     // Oyunun dili, kendi ayar dosyasından okunur.
-    let config = handle.path().document_dir().unwrap_or_default().join("My Games").join("Path of Exile 2").join("poe2_production_Config.ini");
+    let config = game_folder(&handle).join("poe2_production_Config.ini");
     let mut language = None;
     loop {
         std::thread::sleep(Duration::from_millis(pause));
@@ -851,6 +927,13 @@ pub fn run() {
             open_pob2,
             download_pob2,
             open_discord,
+            drop_sounds,
+            set_drop_sounds,
+            add_sound,
+            read_sound,
+            open_sounds,
+            install_filter,
+            open_fubgun,
             set_build_skills,
             remove_build,
             compare_item,
@@ -915,6 +998,18 @@ pub fn run() {
             }
             std::env::remove_var(QUIET);
             watch_drawing(app.handle());
+            // Filtre güncellenince ses kuralları silinir; seçilmiş sesler yeniden konur.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                let app = handle.state::<App>();
+                let (game, folder) = (game_folder(&handle), sound_folder(&app));
+                let chosen = app.settings.lock().unwrap().drop_sounds.clone();
+                if !chosen.is_empty() {
+                    let _ = filter::apply(&game, &folder, &chosen);
+                } else if let Some(name) = filter::old_divine(&game, &folder) {
+                    let _ = remember_sounds(&handle, [("Divine Orb".to_owned(), name)].into());
+                }
+            });
             let handle = app.handle().clone();
             std::thread::spawn(move || watch_game(handle));
             let handle = app.handle().clone();

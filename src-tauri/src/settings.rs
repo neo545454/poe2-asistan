@@ -24,6 +24,8 @@ pub struct Settings {
     pub unique_least: u32,
     /// Para birimi, rün, essence gibi item'ların karesine fiyatı yazılsın mı?
     pub coin_prices: bool,
+    /// Yere düşünce sesi değiştirilen item'lar ve `sounds` klasöründeki dosyaları.
+    pub drop_sounds: crate::filter::Chosen,
 }
 
 /// Ekrandan lig okunana kadar kullanılan lig.
@@ -45,6 +47,7 @@ impl Default for Settings {
             unique_prices: true,
             unique_least: 50,
             coin_prices: true,
+            drop_sounds: Default::default(),
         }
     }
 }

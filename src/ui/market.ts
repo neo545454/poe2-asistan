@@ -226,7 +226,8 @@ function filters(search: Search, item: Item, data: GameData, settings: Settings)
       search.filters.some((f) => f.loosen) && percentBox(settings, (percent) => {
         setPercent(search, percent);
         sync.forEach((update) => update());
-      })),
+      }),
+      listingSelect(settings)),
     list(prop), list(stat, search.unmatched.filter((m) => !/^Desecrated (Prefix|Suffix)$/.test(m.text))),
     picker(data, item.category, (choice) => {
       const filter = toFilter(choice, data, { category: item.category, rarity: item.rarity, name: item.name });
@@ -258,6 +259,18 @@ function percentBox(settings: Settings, change: (percent: number) => void) {
     },
   });
   return h("label", { title: t("loosenHint") }, t("loosen"), " ", input, " %");
+}
+
+/** Hangi ilanlar aransın? Seçim sonraki aramalar için de saklanır. */
+function listingSelect(settings: Settings) {
+  const select = h("select", {
+    onchange: () => {
+      settings.listing_status = select.value;
+      void api.save({ ...settings }).catch(() => {});
+    },
+  }, ...["securable", "available", "online", "any"].map((v) => h("option", { value: v }, t(`l_${v}` as Key))));
+  select.value = settings.listing_status;
+  return h("label", {}, t("listing"), " ", select);
 }
 
 function matchSelect(search: Search, count: number) {

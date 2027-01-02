@@ -192,7 +192,9 @@ function addStats(search: Search, item: Item, percent: number) {
     groups.set(key, {
       key, label: mod.text, kind: "stat", tag: mod.type, tier: mod.tier, on: false, ids, option,
       value: option === undefined ? mod.value : undefined,
-      inverted: mod.stat.trade.inverted, better: mod.stat.better, decimal: !!mod.decimal,
+      inverted: mod.stat.trade.inverted, decimal: !!mod.decimal,
+      // Relic'te azaltan özellik (boss hasarı, tüccar fiyatı) ne kadar çok azaltırsa o kadar iyidir.
+      better: mod.type === "sanctum" && (mod.value ?? 0) < 0 ? -1 : mod.stat.better,
     });
   }
   for (const { better, decimal, ...filter } of groups.values()) {

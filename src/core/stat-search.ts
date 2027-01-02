@@ -20,7 +20,7 @@ const PROPS: Array<[Key, path: string]> = [
   ["mapPackSize", "map_filters.map_packsize"], ["mapRevives", "map_filters.map_revives"], ["mapDrop", "map_filters.map_bonus"],
 ];
 /** Aynı özellik önce toplam, sonra item'ın kendi özelliği olarak listelenir. */
-const TYPES = ["pseudo", "explicit", "implicit", "rune", "enchant", "skill", "crafted", "desecrated", "fractured"];
+const TYPES = ["pseudo", "explicit", "implicit", "rune", "enchant", "skill", "crafted", "desecrated", "fractured", "sanctum"];
 
 /** Türkçe harfsiz yazılsa da bulunsun: "saldiri hizi" → Saldırı Hızı */
 const fold = (text: string) => text.toLocaleLowerCase("tr").replace(/ı/g, "i").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9%+#]+/g, " ").trim();
@@ -87,7 +87,9 @@ export function toFilter(choice: Choice, data: GameData, item: Omit<MatchContext
 /** Item'ın kendi değerleri yalnızca o değeri olabilen türlerde aranır: kolyede "Spirit" değeri yoktur, "+# to Spirit" özelliği vardır. */
 function fits(choice: Choice, category = ""): boolean {
   const path = choice.filter.path?.split(".")[1];
-  if (!path || path === "quality" || path === "ilvl" || path === "lvl") return true;
+  // Relic'te yalnızca relic özellikleri olur, başka item'da hiç olmaz.
+  if (!path) return (choice.tag === "sanctum") === (category === "Relic");
+  if (path === "quality" || path === "ilvl" || path === "lvl") return true;
   if (path.startsWith("map_")) return category === "Map";
   if (path === "spirit") return category === "Sceptre";
   if (path === "rune_sockets") return isWeapon(category) || isArmour(category);
